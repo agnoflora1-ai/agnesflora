@@ -27,6 +27,7 @@ interface AdminUserRow {
 export default function AdminUsersPage() {
   const { accessToken, profile } = useAuth();
   const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [roleTab, setRoleTab] = useState<"ALL" | "STUDENT" | "TEACHER" | "SUPER_ADMIN" | "INACTIVE">("ALL");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -144,6 +145,12 @@ export default function AdminUsersPage() {
     }
   };
 
+  const visibleUsers = users.filter((u) => {
+    if (roleTab === "ALL") return true;
+    if (roleTab === "INACTIVE") return !u.is_active;
+    return u.role_code === roleTab;
+  });
+
   return (
     <PortalShell allowedRoles={["SUPER_ADMIN"]}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -161,6 +168,31 @@ export default function AdminUsersPage() {
         >
           <UserPlus className="h-3.5 w-3.5" /> Invite User
         </button>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(["ALL", "STUDENT", "TEACHER", "SUPER_ADMIN", "INACTIVE"] as const).map((tab) => {
+          const cnt =
+            tab === "ALL"
+              ? users.length
+              : tab === "INACTIVE"
+                ? users.filter((u) => !u.is_active).length
+                : users.filter((u) => u.role_code === tab).length;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setRoleTab(tab)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                roleTab === tab
+                  ? "bg-forest text-ivory"
+                  : "border border-[var(--border)] bg-[var(--surface)]"
+              }`}
+            >
+              {tab.replace("_", " ")} ({cnt})
+            </button>
+          );
+        })}
       </div>
 
       <form
@@ -199,12 +231,12 @@ export default function AdminUsersPage() {
       <div className="mt-5 space-y-3">
         {loading ? (
           <p className="text-sm text-[var(--text-muted)]">Loading users…</p>
-        ) : users.length === 0 ? (
+        ) : visibleUsers.length === 0 ? (
           <div className="portal-card p-8 text-center text-sm text-[var(--text-muted)]">
             No matching users found.
           </div>
         ) : (
-          users.map((u) => {
+          visibleUsers.map((u) => {
             const isSelf = profile?.user_id === u.id;
             const busy = busyId === u.id;
             return (
@@ -296,7 +328,32 @@ export default function AdminUsersPage() {
               Users activate their account securely via Supabase email invite. Passwords are never
               created or stored in plaintext.
             </p>
-            <form onSubmit={(e) => void handleInvite(e)} className="mt-4 space-y-3">
+            <div className="mt-4 flex flex-wrap gap-2">
+        {(["ALL", "STUDENT", "TEACHER", "SUPER_ADMIN", "INACTIVE"] as const).map((tab) => {
+          const cnt =
+            tab === "ALL"
+              ? users.length
+              : tab === "INACTIVE"
+                ? users.filter((u) => !u.is_active).length
+                : users.filter((u) => u.role_code === tab).length;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setRoleTab(tab)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                roleTab === tab
+                  ? "bg-forest text-ivory"
+                  : "border border-[var(--border)] bg-[var(--surface)]"
+              }`}
+            >
+              {tab.replace("_", " ")} ({cnt})
+            </button>
+          );
+        })}
+      </div>
+
+      <form onSubmit={(e) => void handleInvite(e)} className="mt-4 space-y-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold">Full Name</label>
                 <input

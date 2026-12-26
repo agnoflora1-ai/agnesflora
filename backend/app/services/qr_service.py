@@ -51,9 +51,14 @@ _BOT_UA_RE = re.compile(
 )
 
 FOREST_HEX = "#0D3B2E"
+FOREST_MID_HEX = "#165241"
 EMERALD_HEX = "#1B6B4F"
-SAGE_HEX = "#7FA18C"
-IVORY_HEX = "#F8F6F0"
+SAGE_HEX = "#8FAA98"
+SAGE_SOFT_HEX = "#EBF2ED"
+SAGE_BORDER_HEX = "#C7D7CC"
+GOLD_HEX = "#B8974E"
+GOLD_SOFT_HEX = "#D8C597"
+IVORY_HEX = "#FCFBF7"
 DARK_TEXT_HEX = "#0D241C"
 MUTED_TEXT_HEX = "#4E685D"
 
@@ -233,6 +238,135 @@ def _draw_wrapped_text(
     return curr_y
 
 
+def _draw_leaf_emblem(
+    c: canvas.Canvas, cx: float, cy: float, size: float, fill_hex: str, vein_hex: str
+) -> None:
+    """Draw a minimal crisp vector botanical leaf mark centered at (cx, cy)."""
+    c.saveState()
+    s = size / 2.0
+    p = c.beginPath()
+    p.moveTo(cx - s * 0.55, cy - s * 0.72)
+    p.curveTo(
+        cx - s * 0.92,
+        cy + s * 0.08,
+        cx - s * 0.25,
+        cy + s * 0.85,
+        cx + s * 0.72,
+        cy + s * 0.78,
+    )
+    p.curveTo(
+        cx + s * 0.82,
+        cy - s * 0.15,
+        cx + s * 0.25,
+        cy - s * 0.82,
+        cx - s * 0.55,
+        cy - s * 0.72,
+    )
+    p.close()
+    c.setFillColor(colors.HexColor(fill_hex))
+    c.drawPath(p, stroke=0, fill=1)
+
+    c.setStrokeColor(colors.HexColor(vein_hex))
+    c.setLineWidth(max(0.45, size * 0.07))
+    c.setLineCap(1)
+    c.line(cx - s * 0.45, cy - s * 0.6, cx + s * 0.42, cy + s * 0.46)
+    c.restoreState()
+
+
+def _draw_vector_qr(
+    c: canvas.Canvas,
+    url: str,
+    x: float,
+    y: float,
+    size: float,
+    *,
+    error_correction: QRErrorCorrection = "H",
+    fill_color: str = FOREST_HEX,
+    quiet_modules: int = 3,
+    show_corner_ticks: bool = True,
+) -> None:
+    """Draw a razor-sharp 100% vector QR code inside a white rounded pedestal.
+
+    Uses ReportLab vector path rectangles so printed PDFs stay crisp at any DPI
+    with zero raster blur, zero anti-aliasing seams, and guaranteed square modules.
+    """
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=_EC_MAP.get(error_correction, qrcode.constants.ERROR_CORRECT_H),
+        box_size=1,
+        border=0,
+    )
+    qr.add_data(url)
+    qr.make(fit=True)
+    matrix = qr.get_matrix()
+    n = len(matrix)
+    quiet = max(2, quiet_modules)
+    total_modules = n + 2 * quiet
+    mod = size / float(total_modules)
+    # Tiny overlap eliminates sub-pixel white hairlines between adjacent dark modules
+    eps = mod * 0.035
+
+    c.saveState()
+    # White pedestal with delicate sage border
+    radius = max(1.4 * mm, min(2.6 * mm, size * 0.075))
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor(SAGE_BORDER_HEX))
+    c.setLineWidth(0.65)
+    c.roundRect(x, y, size, size, radius, stroke=1, fill=1)
+
+    if show_corner_ticks:
+        tick = max(1.6 * mm, size * 0.085)
+        inset = 0.0
+        c.setStrokeColor(colors.HexColor(GOLD_HEX))
+        c.setLineWidth(0.95)
+        c.setLineCap(1)
+        # Subtle L-shaped framing accents outside the quiet zone
+        # Top-left
+        c.line(x + inset, y + size - tick, x + inset, y + size - radius * 0.65)
+        c.line(x + radius * 0.65, y + size - inset, x + tick, y + size - inset)
+        # Top-right
+        c.line(x + size - inset, y + size - tick, x + size - inset, y + size - radius * 0.65)
+        c.line(x + size - tick, y + size - inset, x + size - radius * 0.65, y + size - inset)
+        # Bottom-left
+        c.line(x + inset, y + radius * 0.65, x + inset, y + tick)
+        c.line(x + radius * 0.65, y + inset, x + tick, y + inset)
+        # Bottom-right
+        c.line(x + size - inset, y + radius * 0.65, x + size - inset, y + tick)
+        c.line(x + size - tick, y + inset, x + size - radius * 0.65, y + inset)
+
+    # Draw dark QR modules as a single combined vector path (row runs merged for small PDFs)
+    c.setFillColor(colors.HexColor(fill_color))
+    path = c.beginPath()
+    origin_x = x + quiet * mod
+    top_y = y + size - quiet * mod
+    for r_idx, row in enumerate(matrix):
+        c_idx = 0
+        row_y = top_y - (r_idx + 1) * mod
+        while c_idx < n:
+            if row[c_idx]:
+                start = c_idx
+                while c_idx < n and row[c_idx]:
+                    c_idx += 1
+                run_w = (c_idx - start) * mod
+                path.rect(
+                    origin_x + start * mod,
+                    row_y,
+                    run_w + (eps if c_idx < n else 0.0),
+                    mod + (eps if r_idx + 1 < n else 0.0),
+                )
+            else:
+                c_idx += 1
+    c.drawPath(path, stroke=0, fill=1)
+    c.restoreState()
+
+
+def _format_display_url(url: str, max_chars: int = 42) -> str:
+    short = url.replace("https://", "").replace("http://", "").rstrip("/")
+    if len(short) > max_chars:
+        return short[: max_chars - 3] + "..."
+    return short
+
+
 def _draw_label_card(
     c: canvas.Canvas,
     plant: LabelPlantData,
@@ -242,193 +376,315 @@ def _draw_label_card(
     w: float,
     h: float,
 ) -> None:
-    """Render one botanical QR label strictly within (x, y, w, h) with square QR."""
-    pad = max(3 * mm, min(w, h) * 0.055)
+    """Render one aesthetic, vector-crisp botanical QR label strictly within (x, y, w, h)."""
+    card_r = max(2.2 * mm, min(3.8 * mm, min(w, h) * 0.055))
+    pad = max(3.0 * mm, min(w, h) * 0.058)
     c.saveState()
 
-    # Outer card background & crisp botanical border
-    c.setFillColor(colors.white)
+    # Outer warm-ivory card with sage border
+    c.setFillColor(colors.HexColor(IVORY_HEX))
     c.setStrokeColor(colors.HexColor(SAGE_HEX))
-    c.setLineWidth(0.9)
-    c.roundRect(x, y, w, h, 3 * mm, stroke=1, fill=1)
+    c.setLineWidth(0.95)
+    c.roundRect(x, y, w, h, card_r, stroke=1, fill=1)
 
-    qr_fill = "#000000" if opts.template == "QR_ONLY" else FOREST_HEX
-    qr_png = generate_qr_png(
-        plant.permanent_url,
-        error_correction=opts.error_correction,
-        box_size=10,
-        border=4,
-        fill_color=qr_fill,
-        back_color="#FFFFFF",
+    # Delicate inner antique-gold hairline border
+    inset = 1.05 * mm
+    c.setStrokeColor(colors.HexColor(GOLD_SOFT_HEX))
+    c.setLineWidth(0.45)
+    c.roundRect(
+        x + inset,
+        y + inset,
+        w - 2 * inset,
+        h - 2 * inset,
+        max(1.4 * mm, card_r - inset * 0.65),
+        stroke=1,
+        fill=0,
     )
-    qr_reader = ImageReader(io.BytesIO(qr_png))
 
     if opts.template == "QR_ONLY":
-        max_qr = min(w - 2 * pad, h - 2 * pad - 11 * mm)
-        qr_size = max(12 * mm, max_qr)
+        top_space = pad * 1.1
+        bottom_band = max(12.5 * mm, min(18 * mm, h * 0.24))
+        max_qr = min(w - 2 * pad - 2 * mm, h - top_space - bottom_band)
+        qr_size = max(16 * mm, max_qr)
         qr_x = x + (w - qr_size) / 2
-        qr_y = y + h - pad - qr_size
-        c.drawImage(qr_reader, qr_x, qr_y, width=qr_size, height=qr_size, preserveAspectRatio=True)
+        qr_y = y + bottom_band + (h - top_space - bottom_band - qr_size) / 2
+        _draw_vector_qr(
+            c,
+            plant.permanent_url,
+            qr_x,
+            qr_y,
+            qr_size,
+            error_correction=opts.error_correction,
+            fill_color="#000000",
+            quiet_modules=4,
+            show_corner_ticks=True,
+        )
 
-        c.setFont("Helvetica-Bold", max(7, min(11, h * 0.09)))
-        c.setFillColor(colors.HexColor(DARK_TEXT_HEX))
-        c.drawCentredString(x + w / 2, y + pad + 4.2 * mm, plant.permanent_code)
+        # Pill-shaped plant ID badge centered beneath QR
+        code_font = max(7.0, min(10.5, h * 0.082))
+        c.setFont("Courier-Bold", code_font)
+        code_w = c.stringWidth(plant.permanent_code, "Courier-Bold", code_font)
+        pill_w = code_w + 5.5 * mm
+        pill_h = code_font + 2.2 * mm
+        pill_x = x + (w - pill_w) / 2
+        pill_y = y + pad + 4.4 * mm
+        c.setFillColor(colors.HexColor(FOREST_HEX))
+        c.roundRect(pill_x, pill_y, pill_w, pill_h, pill_h / 2, stroke=0, fill=1)
+        c.setFillColor(colors.HexColor(IVORY_HEX))
+        c.drawCentredString(x + w / 2, pill_y + 1.55 * mm, plant.permanent_code)
 
-        c.setFont("Helvetica", max(5.5, min(7.5, h * 0.055)))
+        c.setFont("Helvetica", max(5.2, min(7.2, h * 0.05)))
         c.setFillColor(colors.HexColor(MUTED_TEXT_HEX))
-        short_url = plant.permanent_url.replace("https://", "").replace("http://", "")
-        if len(short_url) > 36:
-            short_url = short_url[:33] + "..."
-        c.drawCentredString(x + w / 2, y + pad + 0.8 * mm, short_url)
+        c.drawCentredString(
+            x + w / 2,
+            y + pad + 0.9 * mm,
+            _format_display_url(plant.permanent_url, 38),
+        )
         c.restoreState()
         return
 
-    # Forest green top header strip
-    header_h = max(7.5 * mm, min(14 * mm, h * 0.17))
+    # Clipped forest-green header strip matching rounded top corners cleanly
+    header_h = max(8.5 * mm, min(14.5 * mm, h * 0.19))
+    c.saveState()
+    clip = c.beginPath()
+    clip.roundRect(x, y, w, h, card_r)
+    c.clipPath(clip, stroke=0, fill=0)
     c.setFillColor(colors.HexColor(FOREST_HEX))
-    c.roundRect(x, y + h - header_h, w, header_h, 3 * mm, stroke=0, fill=1)
-    # Square off bottom corners of header strip
-    c.rect(x, y + h - header_h, w, header_h / 2, stroke=0, fill=1)
+    c.rect(x, y + h - header_h, w, header_h, stroke=0, fill=1)
+    # Subtle tonal emerald accent stripe on right edge of header
+    c.setFillColor(colors.HexColor(FOREST_MID_HEX))
+    c.rect(x + w * 0.62, y + h - header_h, w * 0.38, header_h, stroke=0, fill=1)
+    # Antique-gold rule directly below header
+    c.setFillColor(colors.HexColor(GOLD_HEX))
+    c.rect(x, y + h - header_h - 0.55 * mm, w, 0.55 * mm, stroke=0, fill=1)
+    c.restoreState()
 
-    text_x = x + pad
-    if opts.logo_bytes and opts.include_college_branding:
-        try:
-            logo_h = header_h - 2.4 * mm
-            c.drawImage(
-                ImageReader(io.BytesIO(opts.logo_bytes)),
-                x + pad,
-                y + h - header_h + 1.2 * mm,
-                width=logo_h,
-                height=logo_h,
-                preserveAspectRatio=True,
-                mask="auto",
-            )
-            text_x += logo_h + 2 * mm
-        except Exception:
-            pass
-
-    if opts.include_college_branding:
-        brand_size = max(7, min(12, header_h * 0.44))
-        c.setFont("Helvetica-Bold", brand_size)
-        c.setFillColor(colors.HexColor(IVORY_HEX))
-        c.drawString(text_x, y + h - header_h * 0.46, opts.brand_title)
-        sub_size = max(5, min(7.5, header_h * 0.25))
-        c.setFont("Helvetica", sub_size)
-        c.setFillColor(colors.HexColor("#C9DACF"))
-        c.drawString(text_x, y + h - header_h * 0.80, opts.institution_name)
-
-    # Plant ID badge on right side of header
-    id_size = max(6.5, min(10, header_h * 0.36))
-    c.setFont("Courier-Bold", id_size)
+    # Right-side pill ID badge measured first so branding never overlaps it
+    id_font = max(6.0, min(8.8, header_h * 0.30))
+    c.setFont("Courier-Bold", id_font)
+    code_w = c.stringWidth(plant.permanent_code, "Courier-Bold", id_font)
+    badge_w = code_w + 4.4 * mm
+    badge_h = max(4.6 * mm, id_font + 2.0 * mm)
+    badge_x = x + w - pad - badge_w
+    badge_y = y + h - (header_h + badge_h) / 2
+    c.setFillColor(colors.HexColor(FOREST_HEX))
+    c.setStrokeColor(colors.HexColor(GOLD_HEX))
+    c.setLineWidth(0.6)
+    c.roundRect(badge_x, badge_y, badge_w, badge_h, badge_h / 2, stroke=1, fill=1)
     c.setFillColor(colors.HexColor(IVORY_HEX))
-    c.drawRightString(x + w - pad, y + h - header_h * 0.62, plant.permanent_code)
+    c.drawCentredString(badge_x + badge_w / 2, badge_y + badge_h * 0.30, plant.permanent_code)
 
-    body_top = y + h - header_h - pad * 0.85
-    body_bottom = y + pad
-    body_h = max(12 * mm, body_top - body_bottom)
+    # Header branding on left (logo or vector leaf mark)
+    text_x = x + pad
+    if opts.include_college_branding:
+        icon_sz = min(header_h - 3.2 * mm, 7.6 * mm)
+        logo_drawn = False
+        if opts.logo_bytes:
+            try:
+                c.drawImage(
+                    ImageReader(io.BytesIO(opts.logo_bytes)),
+                    text_x,
+                    y + h - (header_h + icon_sz) / 2,
+                    width=icon_sz,
+                    height=icon_sz,
+                    preserveAspectRatio=True,
+                    mask="auto",
+                )
+                logo_drawn = True
+            except Exception:
+                logo_drawn = False
+        if not logo_drawn:
+            _draw_leaf_emblem(
+                c,
+                text_x + icon_sz / 2,
+                y + h - header_h / 2,
+                icon_sz,
+                GOLD_HEX,
+                FOREST_HEX,
+            )
+        text_x += icon_sz + 2.0 * mm
+        max_brand_w = max(14 * mm, badge_x - text_x - 2.5 * mm)
+        brand_size = max(7.0, min(11.0, header_h * 0.38))
+        _draw_wrapped_text(
+            c,
+            opts.brand_title,
+            text_x,
+            y + h - header_h * 0.44,
+            max_brand_w,
+            "Times-Bold",
+            brand_size,
+            brand_size,
+            1,
+            IVORY_HEX,
+        )
+        sub_size = max(4.6, min(6.6, header_h * 0.21))
+        _draw_wrapped_text(
+            c,
+            opts.institution_name,
+            text_x,
+            y + h - header_h * 0.77,
+            max_brand_w,
+            "Helvetica",
+            sub_size,
+            sub_size,
+            1,
+            "#CFE0D5",
+        )
 
-    # Square QR code anchored on the right side
-    qr_target = min(body_h - 4.5 * mm, w * (0.36 if opts.template == "COMPACT" else 0.34))
-    qr_size = max(16 * mm, qr_target)
-    qr_x = x + w - pad - qr_size
-    qr_y = body_bottom + 4.2 * mm
-    c.drawImage(qr_reader, qr_x, qr_y, width=qr_size, height=qr_size, preserveAspectRatio=True)
+    # Footer bar geometry (clean permanent URL line)
+    footer_h = max(4.6 * mm, min(6.4 * mm, h * 0.095))
+    footer_y = y + inset + 0.4 * mm
+    c.setStrokeColor(colors.HexColor(SAGE_BORDER_HEX))
+    c.setLineWidth(0.45)
+    c.line(x + pad, footer_y + footer_h, x + w - pad, footer_y + footer_h)
 
-    c.setFont("Helvetica-Bold", max(5, min(6.5, qr_size * 0.16)))
+    footer_font = max(4.8, min(6.4, footer_h * 0.42))
+    c.setFont("Helvetica", footer_font)
+    c.setFillColor(colors.HexColor(MUTED_TEXT_HEX))
+    c.drawString(x + pad, footer_y + footer_h * 0.30, _format_display_url(plant.permanent_url, 48))
+    c.setFont("Helvetica-Bold", footer_font)
     c.setFillColor(colors.HexColor(EMERALD_HEX))
-    c.drawCentredString(qr_x + qr_size / 2, body_bottom + 1.0 * mm, "SCAN TO DISCOVER")
+    c.drawRightString(x + w - pad, footer_y + footer_h * 0.30, "SCAN TO DISCOVER")
 
-    # Left column botanical content
-    left_w = max(20 * mm, qr_x - x - pad * 1.6)
-    curr_y = body_top - 1 * mm
+    # Body region strictly between gold rule and footer divider
+    body_top = y + h - header_h - 0.55 * mm - pad * 0.72
+    body_bottom = footer_y + footer_h + pad * 0.62
+    body_h = max(14 * mm, body_top - body_bottom)
 
-    name_size = max(8.5, min(14, body_h * 0.22))
+    # Square vector QR anchored cleanly on the right
+    qr_ratio = 0.37 if opts.template == "COMPACT" else 0.355
+    qr_size = max(16 * mm, min(body_h - 0.5 * mm, w * qr_ratio))
+    qr_x = x + w - pad - qr_size
+    qr_y = body_bottom + (body_h - qr_size) / 2
+    _draw_vector_qr(
+        c,
+        plant.permanent_url,
+        qr_x,
+        qr_y,
+        qr_size,
+        error_correction=opts.error_correction,
+        fill_color=FOREST_HEX,
+        quiet_modules=3,
+        show_corner_ticks=True,
+    )
+
+    # Left column botanical content (never touches QR or footer)
+    left_x = x + pad
+    left_w = max(20 * mm, qr_x - left_x - pad * 1.15)
+    curr_y = body_top - 1.2 * mm
+
+    # Family eyebrow pill/label (except compact)
+    if opts.template != "COMPACT" and plant.family:
+        fam_size = max(5.0, min(6.6, body_h * 0.088))
+        c.setFont("Helvetica-Bold", fam_size)
+        c.setFillColor(colors.HexColor(GOLD_HEX))
+        fam_text = f"FAMILY  {plant.family.upper()}"
+        fam_lines = simpleSplit(fam_text, "Helvetica-Bold", fam_size, left_w)
+        c.drawString(left_x, curr_y, fam_lines[0] if fam_lines else fam_text)
+        curr_y -= fam_size * 1.45
+
+    name_size = max(8.5, min(14.5, body_h * (0.24 if opts.template == "COMPACT" else 0.215)))
     curr_y = _draw_wrapped_text(
         c,
         plant.common_name,
-        x + pad,
+        left_x,
         curr_y,
         left_w,
         "Times-Bold",
         name_size,
-        name_size * 1.18,
+        name_size * 1.14,
         2,
         DARK_TEXT_HEX,
     )
 
-    sci_size = max(7, min(10.5, body_h * 0.15))
+    sci_size = max(6.8, min(10.2, body_h * 0.145))
     curr_y = _draw_wrapped_text(
         c,
         plant.scientific_name,
-        x + pad,
+        left_x,
         curr_y - 0.5 * mm,
         left_w,
         "Times-Italic",
         sci_size,
-        sci_size * 1.2,
+        sci_size * 1.18,
         2,
         EMERALD_HEX,
     )
 
-    if opts.template != "COMPACT" and plant.family:
-        curr_y = _draw_wrapped_text(
-            c,
-            f"Family: {plant.family}",
-            x + pad,
-            curr_y - 0.5 * mm,
-            left_w,
-            "Helvetica",
-            max(6, min(8, body_h * 0.11)),
-            max(7.2, min(9.5, body_h * 0.13)),
-            1,
-            MUTED_TEXT_HEX,
-        )
+    # Short botanical divider bar beneath scientific name
+    bar_y = curr_y - 0.4 * mm
+    if bar_y > body_bottom + 6 * mm:
+        c.setStrokeColor(colors.HexColor(GOLD_SOFT_HEX))
+        c.setLineWidth(0.7)
+        c.line(left_x, bar_y, left_x + min(14 * mm, left_w * 0.35), bar_y)
+        curr_y = bar_y - 2.2 * mm
+
+    # Reserve bottom space for location line so photo/description never overlap it
+    loc_reserve = (5.0 * mm) if (opts.include_location and plant.location_name) else 0.0
+    content_floor = body_bottom + loc_reserve + (1.0 * mm if loc_reserve else 0.0)
 
     if (
         opts.template == "DETAILED"
         and opts.include_description
         and plant.description
-        and curr_y > body_bottom + 10 * mm
+        and curr_y - content_floor >= 8 * mm
     ):
+        desc_size = max(5.4, min(6.9, body_h * 0.095))
+        desc_leading = desc_size * 1.24
+        max_desc_lines = max(1, min(4, int((curr_y - content_floor) / desc_leading)))
         curr_y = _draw_wrapped_text(
             c,
             plant.description,
-            x + pad,
-            curr_y - 1.2 * mm,
+            left_x,
+            curr_y,
             left_w,
             "Helvetica",
-            max(5.5, min(7.2, body_h * 0.095)),
-            max(6.8, min(8.6, body_h * 0.115)),
-            3,
+            desc_size,
+            desc_leading,
+            max_desc_lines,
             DARK_TEXT_HEX,
         )
 
     if opts.include_photo and plant.photo_bytes and opts.template in ("STANDARD", "DETAILED"):
-        avail_h = curr_y - (body_bottom + 5 * mm)
-        if avail_h >= 12 * mm:
+        avail_h = curr_y - content_floor - 1.0 * mm
+        if avail_h >= 11 * mm:
             try:
-                thumb = min(avail_h, left_w * 0.48, 22 * mm)
+                thumb = min(avail_h, left_w * 0.46, 20 * mm)
+                ty = content_floor + 0.5 * mm
+                c.saveState()
+                tclip = c.beginPath()
+                tclip.roundRect(left_x, ty, thumb, thumb, 1.6 * mm)
+                c.clipPath(tclip, stroke=0, fill=0)
                 c.drawImage(
                     ImageReader(io.BytesIO(plant.photo_bytes)),
-                    x + pad,
-                    body_bottom + 4.5 * mm,
+                    left_x,
+                    ty,
                     width=thumb,
                     height=thumb,
                     preserveAspectRatio=True,
+                    anchor="c",
                 )
+                c.restoreState()
+                c.setStrokeColor(colors.HexColor(SAGE_BORDER_HEX))
+                c.setLineWidth(0.55)
+                c.roundRect(left_x, ty, thumb, thumb, 1.6 * mm, stroke=1, fill=0)
             except Exception:
                 pass
 
     if opts.include_location and plant.location_name:
+        loc_size = max(5.2, min(6.8, body_h * 0.09))
+        # Subtle emerald dot marker for campus location
+        c.setFillColor(colors.HexColor(EMERALD_HEX))
+        c.circle(left_x + 1.0 * mm, body_bottom + 1.9 * mm, 0.75 * mm, stroke=0, fill=1)
         _draw_wrapped_text(
             c,
-            f"Location: {plant.location_name}",
-            x + pad,
-            body_bottom + 1.6 * mm,
-            left_w,
+            plant.location_name,
+            left_x + 2.8 * mm,
+            body_bottom + 1.0 * mm,
+            max(12 * mm, left_w - 2.8 * mm),
             "Helvetica",
-            max(5.5, min(7.2, body_h * 0.095)),
-            7.2,
+            loc_size,
+            loc_size * 1.15,
             1,
             MUTED_TEXT_HEX,
         )
@@ -465,24 +721,47 @@ def generate_a4_label_sheet_pdf(
     cfg = layout or A4LayoutConfig()
     cols, rows = cfg.resolve_grid()
     page_w, page_h = A4
-    margin = max(4.0, min(25.0, cfg.margin_mm)) * mm
+    margin = max(6.0, min(25.0, cfg.margin_mm)) * mm
+    top_margin = max(margin, 12.0 * mm)
+    bottom_margin = max(margin, 11.0 * mm)
     h_gap = max(0.0, min(20.0, cfg.h_spacing_mm)) * mm
     v_gap = max(0.0, min(20.0, cfg.v_spacing_mm)) * mm
 
     usable_w = page_w - 2 * margin - (cols - 1) * h_gap
-    usable_h = page_h - 2 * margin - (rows - 1) * v_gap
+    usable_h = page_h - top_margin - bottom_margin - (rows - 1) * v_gap
     cell_w = (cfg.label_width_mm * mm) if cfg.label_width_mm else usable_w / cols
     cell_h = (cfg.label_height_mm * mm) if cfg.label_height_mm else usable_h / rows
     cell_w = min(cell_w, usable_w / cols)
     cell_h = min(cell_h, usable_h / rows)
 
     per_page = cols * rows
+    total_pages = max(1, (len(plants) + per_page - 1) // per_page) if plants else 1
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     c.setTitle("AgnesFlora Botanical QR Label Sheet (A4)")
     c.setAuthor("AgnesFlora - St. Agnes College (Autonomous)")
 
+    def _draw_sheet_chrome(page_num: int) -> None:
+        c.saveState()
+        c.setFont("Times-Bold", 8.5)
+        c.setFillColor(colors.HexColor(FOREST_HEX))
+        c.drawString(margin, page_h - 8.2 * mm, f"{opts.brand_title} · Printable Label Sheet")
+        c.setFont("Helvetica", 6.8)
+        c.setFillColor(colors.HexColor(MUTED_TEXT_HEX))
+        c.drawRightString(
+            page_w - margin,
+            page_h - 8.2 * mm,
+            f"{len(plants)} label(s) · {cols}×{rows} grid · {opts.template}",
+        )
+        c.setStrokeColor(colors.HexColor(GOLD_SOFT_HEX))
+        c.setLineWidth(0.5)
+        c.line(margin, page_h - 9.6 * mm, page_w - margin, page_h - 9.6 * mm)
+        c.drawString(margin, 5.2 * mm, opts.institution_name)
+        c.drawRightString(page_w - margin, 5.2 * mm, f"Page {page_num} of {total_pages}")
+        c.restoreState()
+
     if not plants:
+        _draw_sheet_chrome(1)
         c.setFont("Helvetica", 11)
         c.setFillColor(colors.HexColor(MUTED_TEXT_HEX))
         c.drawCentredString(page_w / 2, page_h / 2, "No approved plants selected.")
@@ -490,14 +769,32 @@ def generate_a4_label_sheet_pdf(
         c.save()
         return buf.getvalue()
 
+    _draw_sheet_chrome(1)
     for idx, plant in enumerate(plants):
         if idx > 0 and idx % per_page == 0:
             c.showPage()
+            _draw_sheet_chrome(idx // per_page + 1)
         slot = idx % per_page
         col = slot % cols
         row = slot // cols
         x = margin + col * (cell_w + h_gap)
-        y = page_h - margin - (row + 1) * cell_h - row * v_gap
+        y = page_h - top_margin - (row + 1) * cell_h - row * v_gap
+        # Subtle dashed trim guide for clean scissor cutting
+        c.saveState()
+        c.setStrokeColor(colors.HexColor("#CFDAD3"))
+        c.setLineWidth(0.4)
+        c.setDash(2.5, 2.5)
+        pad_g = 1.0 * mm
+        c.roundRect(
+            x - pad_g,
+            y - pad_g,
+            cell_w + 2 * pad_g,
+            cell_h + 2 * pad_g,
+            3 * mm,
+            stroke=1,
+            fill=0,
+        )
+        c.restoreState()
         _draw_label_card(c, plant, opts, x, y, cell_w, cell_h)
 
     c.showPage()

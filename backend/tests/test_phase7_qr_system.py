@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import io
+import re
 import threading
 import zipfile
 from datetime import UTC, datetime
@@ -10,7 +11,7 @@ from typing import Any
 import pytest
 import zxingcpp
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 from pypdf import PdfReader
 
 from app.core.security import AuthenticatedUser
@@ -246,6 +247,35 @@ def test_qr_png_svg_and_real_barcode_decoding() -> None:
     assert "<path " in svg_text
 
 
+def _decode_pdf_page_qrs(page: Any, scale: float = 4.0) -> list[str]:
+    """Decode both raster and vector-path QR codes drawn on a PDF page via zxing-cpp."""
+    found: list[str] = []
+    for img_file in page.images:
+        found.extend(_decode_qr_png(img_file.data))
+    if found:
+        return found
+
+    page_w = float(page.mediabox.width)
+    page_h = float(page.mediabox.height)
+    img = Image.new("RGB", (int(page_w * scale) + 4, int(page_h * scale) + 4), "white")
+    draw = ImageDraw.Draw(img)
+    content = page.get_contents().get_data().decode("latin1", errors="ignore")
+    # Parse only the combined QR vector path blocks: filled dark rectangles before 'f'
+    num = r"(-?\d+(?:\.\d+)?)"
+    rect_re = re.compile(rf"{num}\s+{num}\s+{num}\s+{num}\s+re")
+    for block in re.split(r"\bf\b", content):
+        rects = rect_re.findall(block)
+        if len(rects) < 50:
+            continue
+        for xs, ys, ws, hs in rects:
+            x, y, w, h = float(xs), float(ys), float(ws), float(hs)
+            x0, x1 = x * scale, (x + w) * scale
+            y0, y1 = (page_h - (y + h)) * scale, (page_h - y) * scale
+            draw.rectangle([x0, y0, x1, y1], fill="black")
+    results = zxingcpp.read_barcodes(img)
+    return [r.text for r in results]
+
+
 def test_pdf_templates_a4_multilabel_and_zip_decode_every_qr() -> None:
     sample_plants = [
         LabelPlantData(
@@ -264,7 +294,7 @@ def test_pdf_templates_a4_multilabel_and_zip_decode_every_qr() -> None:
         for i in range(1, 10)
     ]
 
-    # Single PDF across all 4 templates — extract embedded QR image and decode via zxing-cpp
+    # Single PDF across all 4 templates — decode vector QR modules directly via zxing-cpp
     for tmpl in ("STANDARD", "COMPACT", "DETAILED", "QR_ONLY"):
         pdf_bytes = generate_single_label_pdf(
             sample_plants[0],
@@ -272,9 +302,7 @@ def test_pdf_templates_a4_multilabel_and_zip_decode_every_qr() -> None:
         )
         reader = PdfReader(io.BytesIO(pdf_bytes))
         assert len(reader.pages) == 1
-        found_urls: list[str] = []
-        for img_file in reader.pages[0].images:
-            found_urls.extend(_decode_qr_png(img_file.data))
+        found_urls = _decode_pdf_page_qrs(reader.pages[0])
         assert "https://agnesflora.in/p/AGF-0001" in found_urls
 
     # A4 sheets for 2, 4, 6, 8, 10 labels per page
@@ -288,16 +316,14 @@ def test_pdf_templates_a4_multilabel_and_zip_decode_every_qr() -> None:
         expected_pages = (len(sample_plants) + per_page - 1) // per_page
         assert len(reader.pages) == expected_pages
 
-    # Verify all embedded QR codes in a 6-per-page A4 sheet decode accurately
+    # Verify all vector QR codes in a 6-per-page A4 sheet decode accurately
     a4_bytes = generate_a4_label_sheet_pdf(
         sample_plants[:6],
         LabelOptions(template="STANDARD"),
         A4LayoutConfig(labels_per_page=6),
     )
     a4_reader = PdfReader(io.BytesIO(a4_bytes))
-    decoded_set: set[str] = set()
-    for img_file in a4_reader.pages[0].images:
-        decoded_set.update(_decode_qr_png(img_file.data))
+    decoded_set = set(_decode_pdf_page_qrs(a4_reader.pages[0]))
     for i in range(1, 7):
         assert f"https://agnesflora.in/p/AGF-{i:04d}" in decoded_set
 
@@ -516,7 +542,5 @@ def test_qr_permissions_lifecycle_public_states_and_analytics(
     assert bulk_res.headers["content-type"].startswith("application/pdf")
     reader = PdfReader(io.BytesIO(bulk_res.content))
     assert len(reader.pages) == 1
-    decoded_bulk = set()
-    for img_file in reader.pages[0].images:
-        decoded_bulk.update(_decode_qr_png(img_file.data))
+    decoded_bulk = set(_decode_pdf_page_qrs(reader.pages[0]))
     assert "https://agnesflora.in/p/AGF-0001" in decoded_bulk
