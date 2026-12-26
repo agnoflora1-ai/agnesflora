@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Clock } from "lucide-react";
+import { AlertTriangle, Clock, Leaf, RefreshCw, ShieldAlert } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
 
 interface SystemStatus {
   web_maintenance?: boolean;
+  block_access?: boolean;
   window_status?: "INACTIVE" | "SCHEDULED" | "ACTIVE" | "ENDED";
   duration_minutes?: number | null;
   message?: string | null;
@@ -39,36 +40,121 @@ function formatLocal(iso?: string | null): string | null {
   );
 }
 
+function formatCountdown(targetIso?: string | null, nowMs?: number): string | null {
+  if (!targetIso || !nowMs) return null;
+  const target = new Date(targetIso).getTime();
+  if (Number.isNaN(target)) return null;
+  const diffSec = Math.max(0, Math.floor((target - nowMs) / 1000));
+  if (diffSec === 0) return "00:00:00";
+  const hrs = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+}
+
 export function MaintenanceBanner() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [checking, setChecking] = useState(false);
+
+  const fetchStatus = async () => {
+    try {
+      const r = await fetch(`${API_BASE_URL}/api/v1/public/system-status`, { cache: "no-store" });
+      if (!r.ok) return;
+      const json = (await r.json()) as { data?: SystemStatus };
+      if (json?.data) setStatus(json.data);
+    } catch {
+      // Keep current state on transient network errors
+    }
+  };
 
   useEffect(() => {
-    let active = true;
-    const load = () => {
-      fetch(`${API_BASE_URL}/api/v1/public/system-status`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((json) => {
-          if (active && json?.data) {
-            setStatus(json.data as SystemStatus);
-          }
-        })
-        .catch(() => undefined);
-    };
-    load();
-    const id = window.setInterval(load, 60_000);
-    return () => {
-      active = false;
-      window.clearInterval(id);
-    };
+    void fetchStatus();
+    const id = window.setInterval(() => void fetchStatus(), 60_000);
+    return () => window.clearInterval(id);
   }, []);
+
+  const isHardShutdown =
+    Boolean(status?.web_maintenance) &&
+    Boolean(status?.block_access) &&
+    status?.window_status === "ACTIVE";
+
+  useEffect(() => {
+    if (!isHardShutdown) return;
+    const tick = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [isHardShutdown]);
 
   if (!status?.web_maintenance) return null;
   if (status.window_status === "ENDED" || status.window_status === "INACTIVE") return null;
 
   const isScheduled = status.window_status === "SCHEDULED";
   const from = formatLocal(status.scheduled_start_at);
-  const to = formatLocal(status.scheduled_end_at || status.expected_completion_at);
+  const endIso = status.scheduled_end_at || status.expected_completion_at;
+  const to = formatLocal(endIso);
   const duration = formatDuration(status.duration_minutes);
+  const countdown = formatCountdown(endIso, nowMs);
+
+  // Full-screen Hard Shutdown screen
+  if (isHardShutdown) {
+    return (
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="AgnesFlora offline for maintenance"
+        className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#0D3B2E] px-6 text-center text-[#F8F6F0]"
+      >
+        <div className="w-full max-w-lg rounded-[32px] border border-[#B8974E]/40 bg-[#0A2E24]/95 p-8 shadow-2xl sm:p-10">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#B8974E]/50 bg-[#0D3B2E]">
+            <Leaf className="h-8 w-8 text-[#B8974E]" strokeWidth={1.6} />
+          </div>
+          <p className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-red-500/20 px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-red-200">
+            <ShieldAlert className="h-3.5 w-3.5" /> Temporarily Offline
+          </p>
+          <h1 className="mt-4 font-display text-4xl font-semibold sm:text-5xl">
+            AgnesFlora Maintenance
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-[#D8E5DD]">
+            {status.message ||
+              "AgnesFlora is temporarily offline for scheduled maintenance. We will be back shortly."}
+          </p>
+
+          {countdown && (
+            <div className="mt-6 rounded-2xl border border-[#B8974E]/30 bg-black/20 p-4">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#B8974E]">
+                Estimated Time Remaining
+              </p>
+              <p className="mt-1 font-mono text-4xl font-semibold tracking-wider text-white">
+                {countdown}
+              </p>
+            </div>
+          )}
+
+          {(from || to) && (
+            <p className="mt-4 font-mono text-xs text-[#C4D6CC]">
+              {from && to ? `${from} → ${to}` : to ? `Expected back: ${to}` : `Started: ${from}`}
+              {duration ? ` (${duration})` : ""}
+            </p>
+          )}
+
+          <button
+            type="button"
+            disabled={checking}
+            onClick={async () => {
+              setChecking(true);
+              await fetchStatus();
+              setChecking(false);
+            }}
+            className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#B8974E] px-6 py-2.5 text-sm font-semibold text-[#0D3B2E] transition-opacity hover:opacity-90 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${checking ? "animate-spin" : ""}`} />
+            {checking ? "Checking…" : "Check Again"}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

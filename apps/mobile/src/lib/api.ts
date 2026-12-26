@@ -1176,6 +1176,7 @@ export function fetchAdminMaintenance(accessToken: string) {
       web_enabled: boolean;
       portal_enabled?: boolean;
       mobile_enabled: boolean;
+      block_access?: boolean;
       message?: string;
       scheduled_start_at?: string | null;
       scheduled_end_at?: string | null;
@@ -1191,6 +1192,7 @@ export function patchAdminMaintenance(
     web_enabled?: boolean;
     portal_enabled?: boolean;
     mobile_enabled?: boolean;
+    block_access?: boolean;
     message?: string;
     scheduled_start_at?: string | null;
     scheduled_end_at?: string | null;

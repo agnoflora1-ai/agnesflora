@@ -48,6 +48,7 @@ class MaintenancePatchRequest(BaseModel):
     web_enabled: bool | None = None
     portal_enabled: bool | None = None
     mobile_enabled: bool | None = None
+    block_access: bool | None = None
     message: str | None = Field(default=None, min_length=4, max_length=500)
     scheduled_start_at: str | None = None
     scheduled_end_at: str | None = None
@@ -167,6 +168,8 @@ async def get_public_system_status() -> APIResponse[dict[str, Any]]:
         "web_enabled": False,
         "portal_enabled": False,
         "mobile_enabled": False,
+        "block_access": False,
+        "hard_shutdown_active": False,
         "window_status": "INACTIVE",
         "duration_minutes": None,
         "message": None,
@@ -193,12 +196,19 @@ async def get_public_system_status() -> APIResponse[dict[str, Any]]:
                 web_on = bool(row.get("web_enabled", False))
                 portal_on = bool(row.get("portal_enabled", False))
                 mobile_on = bool(row.get("mobile_enabled", False))
+                block_on = bool(row.get("block_access", False))
                 data["web_enabled"] = web_on
                 data["portal_enabled"] = portal_on
                 data["mobile_enabled"] = mobile_on
+                data["block_access"] = block_on
                 data["web_maintenance"] = web_on and show_banner
                 data["portal_maintenance"] = portal_on and show_banner
                 data["mobile_maintenance"] = mobile_on and show_banner
+                data["hard_shutdown_active"] = (
+                    block_on
+                    and win["window_status"] == "ACTIVE"
+                    and (web_on or portal_on or mobile_on)
+                )
                 data["window_status"] = win["window_status"]
                 data["duration_minutes"] = win["duration_minutes"]
                 data["message"] = row.get("message")
@@ -232,9 +242,16 @@ async def admin_get_maintenance(
     row = (
         dict(rows[0])
         if rows
-        else {"id": 1, "web_enabled": False, "portal_enabled": False, "mobile_enabled": False}
+        else {
+            "id": 1,
+            "web_enabled": False,
+            "portal_enabled": False,
+            "mobile_enabled": False,
+            "block_access": False,
+        }
     )
     row.setdefault("portal_enabled", False)
+    row.setdefault("block_access", False)
     win = _compute_maintenance_window(row)
     row["window_status"] = win["window_status"]
     row["duration_minutes"] = win["duration_minutes"]
@@ -298,6 +315,15 @@ async def admin_update_maintenance(
     except Exception as exc:
         # Clear actionable error if migration 0013 has not yet been applied in Supabase
         err_text = str(exc)
+        if "block_access" in err_text:
+            raise AppError(
+                code="MIGRATION_REQUIRED",
+                message=(
+                    "Run database/migrations/0014_maintenance_hard_shutdown.sql in Supabase SQL "
+                    "Editor to enable Full Shutdown (block_access)."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            ) from exc
         if "portal_enabled" in err_text or "scheduled_start_at" in err_text:
             raise AppError(
                 code="MIGRATION_REQUIRED",

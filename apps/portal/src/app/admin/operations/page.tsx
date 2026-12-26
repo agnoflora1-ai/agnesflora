@@ -69,6 +69,7 @@ export default function AdminOperationsPage() {
   const [webMaint, setWebMaint] = useState(false);
   const [portalMaint, setPortalMaint] = useState(false);
   const [mobileMaint, setMobileMaint] = useState(false);
+  const [blockAccess, setBlockAccess] = useState(false);
   const [maintMsg, setMaintMsg] = useState("");
   const [schedStart, setSchedStart] = useState("");
   const [schedEnd, setSchedEnd] = useState("");
@@ -95,6 +96,7 @@ export default function AdminOperationsPage() {
       setWebMaint(Boolean(m.data.web_enabled));
       setPortalMaint(Boolean(m.data.portal_enabled));
       setMobileMaint(Boolean(m.data.mobile_enabled));
+      setBlockAccess(Boolean(m.data.block_access));
       setMaintMsg(m.data.message ?? "");
       setSchedStart(isoToIstInput(m.data.scheduled_start_at));
       setSchedEnd(isoToIstInput(m.data.scheduled_end_at ?? m.data.expected_completion_at));
@@ -136,15 +138,38 @@ export default function AdminOperationsPage() {
         web_enabled: webMaint,
         portal_enabled: portalMaint,
         mobile_enabled: mobileMaint,
+        block_access: blockAccess,
         message: maintMsg.trim() || undefined,
         scheduled_start_at: startIso,
         scheduled_end_at: endIso,
         clear_schedule: !startIso && !endIso,
       });
-      setNotice("Maintenance mode & schedule saved. Active banners update within 60 seconds.");
+      setNotice("Maintenance mode & schedule saved. Active banners/lockout update immediately.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update maintenance settings.");
+    } finally {
+      setSavingMaint(false);
+    }
+  };
+
+  const handleBringBackOnline = async () => {
+    if (!accessToken) return;
+    setSavingMaint(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateAdminMaintenance(accessToken, {
+        web_enabled: false,
+        portal_enabled: false,
+        mobile_enabled: false,
+        block_access: false,
+        clear_schedule: true,
+      });
+      setNotice("All platforms are back online immediately.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restore platforms.");
     } finally {
       setSavingMaint(false);
     }
@@ -318,13 +343,44 @@ export default function AdminOperationsPage() {
                 placeholder="Banner message shown to visitors and users (min 4 chars)..."
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-sm"
               />
-              <button
-                type="submit"
-                disabled={savingMaint}
-                className="rounded-full bg-forest px-5 py-2 text-xs font-semibold text-ivory disabled:opacity-50"
-              >
-                {savingMaint ? "Saving…" : "Save Maintenance Settings"}
-              </button>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={blockAccess}
+                  onChange={(e) => setBlockAccess(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-red-600"
+                />
+                <div>
+                  <span className="font-semibold text-red-800 dark:text-red-200">
+                    Full Shutdown (Block Access During ACTIVE Window)
+                  </span>
+                  <p className="mt-0.5 text-xs text-red-700/90 dark:text-red-300/90">
+                    When unchecked, shows a soft warning banner only. When checked, replaces the
+                    selected platform(s) with a full-screen offline page + countdown and returns
+                    HTTP 503 on user APIs while keeping Super Admin access unlocked.
+                  </p>
+                </div>
+              </label>
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="submit"
+                  disabled={savingMaint}
+                  className="rounded-full bg-forest px-5 py-2 text-xs font-semibold text-ivory disabled:opacity-50"
+                >
+                  {savingMaint ? "Saving…" : "Save Maintenance Settings"}
+                </button>
+                {(webMaint || portalMaint || mobileMaint || blockAccess) && (
+                  <button
+                    type="button"
+                    disabled={savingMaint}
+                    onClick={() => void handleBringBackOnline()}
+                    className="rounded-full border border-emeraldBrand/50 px-5 py-2 text-xs font-semibold text-emeraldBrand hover:bg-emeraldBrand/10 disabled:opacity-50 dark:text-emeraldBrand-dark"
+                  >
+                    Bring Back Online Now
+                  </button>
+                )}
+              </div>
             </form>
           </section>
 

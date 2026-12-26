@@ -49,6 +49,7 @@ export default function AdminMaintenanceScreen() {
   const [webEnabled, setWebEnabled] = useState(false);
   const [portalEnabled, setPortalEnabled] = useState(false);
   const [mobileEnabled, setMobileEnabled] = useState(false);
+  const [blockAccess, setBlockAccess] = useState(false);
   const [message, setMessage] = useState("");
   const [startIst, setStartIst] = useState("");
   const [endIst, setEndIst] = useState("");
@@ -69,6 +70,7 @@ export default function AdminMaintenanceScreen() {
       setWebEnabled(Boolean(m.data.web_enabled));
       setPortalEnabled(Boolean(m.data.portal_enabled));
       setMobileEnabled(Boolean(m.data.mobile_enabled));
+      setBlockAccess(Boolean(m.data.block_access));
       setMessage(m.data.message ?? "");
       setStartIst(isoToIstInput(m.data.scheduled_start_at));
       setEndIst(isoToIstInput(m.data.scheduled_end_at));
@@ -108,6 +110,7 @@ export default function AdminMaintenanceScreen() {
         web_enabled: webEnabled,
         portal_enabled: portalEnabled,
         mobile_enabled: mobileEnabled,
+        block_access: blockAccess,
         message: message.trim() || undefined,
         scheduled_start_at: startIso,
         scheduled_end_at: endIso,
@@ -121,6 +124,28 @@ export default function AdminMaintenanceScreen() {
       await load();
     } catch (err) {
       Alert.alert("Error", err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const bringBackOnline = async () => {
+    if (!session?.access_token) return;
+    setSaving(true);
+    try {
+      await patchAdminMaintenance(session.access_token, {
+        web_enabled: false,
+        portal_enabled: false,
+        mobile_enabled: false,
+        block_access: false,
+        clear_schedule: true,
+      });
+      setStartIst("");
+      setEndIst("");
+      Alert.alert("Online", "All platforms are back online immediately.");
+      await load();
+    } catch (err) {
+      Alert.alert("Error", err instanceof Error ? err.message : "Failed to restore.");
     } finally {
       setSaving(false);
     }
@@ -160,6 +185,17 @@ export default function AdminMaintenanceScreen() {
         <View style={styles.row}>
           <Text style={{ color: colors.textPrimary, fontSize: 14 }}>Android App Banner</Text>
           <Switch value={mobileEnabled} onValueChange={setMobileEnabled} />
+        </View>
+        <View style={[styles.row, { backgroundColor: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 12 }]}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={{ color: colors.danger, fontSize: 13, fontWeight: "700" }}>
+              Full Shutdown (Block Access)
+            </Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 10, marginTop: 2 }}>
+              Locks out visitors, students &amp; teachers during ACTIVE window (503 + countdown). Super Admin stays unlocked.
+            </Text>
+          </View>
+          <Switch value={blockAccess} onValueChange={setBlockAccess} />
         </View>
 
         <Text style={[styles.label, { color: colors.textSecondary }]}>
@@ -219,6 +255,15 @@ export default function AdminMaintenanceScreen() {
           ]}
         />
         <AnimatedButton title="Save Maintenance Settings" loading={saving} onPress={() => void save(false)} />
+        {(webEnabled || portalEnabled || mobileEnabled || blockAccess) ? (
+          <AnimatedButton
+            title="Bring Back Online Now"
+            variant="outline"
+            loading={saving}
+            onPress={() => void bringBackOnline()}
+            style={{ marginTop: 8 }}
+          />
+        ) : null}
       </BotanicalCard>
 
       <BotanicalCard style={{ marginTop: 14 }}>
