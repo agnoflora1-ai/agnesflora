@@ -154,6 +154,7 @@ def reset_redis_client() -> None:
 
 PUBLIC_CACHE_NAMESPACES: tuple[str, ...] = (
     "plants:homepage",
+    "plants:site-config",
     "plants:list",
     "plants:detail",
     "plants:categories",
@@ -163,6 +164,7 @@ PUBLIC_CACHE_NAMESPACES: tuple[str, ...] = (
     "plants:featured",
     "plants:daily",
     "plants:locations",
+    "public:families",
     "qr:resolve",
 )
 
