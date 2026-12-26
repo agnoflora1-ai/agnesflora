@@ -6,6 +6,7 @@ import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
 import {
   type AdminLocationRecord,
+  PortalAPIError,
   createAdminLocation,
   deleteAdminLocation,
   fetchAdminLocations,
@@ -37,6 +38,7 @@ export default function AdminLocationsPage() {
   const [newLng, setNewLng] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [creating, setCreating] = useState(false);
+  const [nearbyWarning, setNearbyWarning] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!accessToken) return;
@@ -83,8 +85,7 @@ export default function AdminLocationsPage() {
     );
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCreate = async (allowNearby: boolean) => {
     if (!accessToken) return;
     const code = (newCode.trim() || slugifyCode(newName)).toUpperCase();
     if (code.length < 2) {
@@ -94,6 +95,7 @@ export default function AdminLocationsPage() {
     setCreating(true);
     setError(null);
     setNotice(null);
+    setNearbyWarning(null);
     try {
       await createAdminLocation(accessToken, {
         zone_code: code,
@@ -103,6 +105,7 @@ export default function AdminLocationsPage() {
         latitude: newLat.trim() ? Number(newLat) : null,
         longitude: newLng.trim() ? Number(newLng) : null,
         is_public: true,
+        allow_nearby_coordinates: allowNearby,
       });
       setNewName("");
       setNewCode("");
@@ -113,10 +116,19 @@ export default function AdminLocationsPage() {
       setNotice(`Added garden zone "${code}". Public campus map updated immediately.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create garden zone.");
+      if (err instanceof PortalAPIError && err.code === "DUPLICATE_LOCATION_COORDINATES") {
+        setNearbyWarning(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to create garden zone.");
+      }
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCreate(false);
   };
 
   const handleSaveZone = async (z: AdminLocationRecord) => {
@@ -239,13 +251,28 @@ export default function AdminLocationsPage() {
             className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
           />
         </div>
-        <button
-          type="submit"
-          disabled={creating}
-          className="rounded-full bg-forest px-5 py-2 text-xs font-semibold text-ivory disabled:opacity-50"
-        >
-          {creating ? "Adding Zone…" : "Add Garden Zone"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={creating}
+            className="rounded-full bg-forest px-5 py-2 text-xs font-semibold text-ivory disabled:opacity-50"
+          >
+            {creating ? "Adding Zone…" : "Add Garden Zone"}
+          </button>
+        </div>
+        {nearbyWarning && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+            <span>{nearbyWarning}</span>
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => void submitCreate(true)}
+              className="shrink-0 rounded-full border border-amber-600/50 bg-amber-600 px-3.5 py-1.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            >
+              Create Separate Zone Anyway
+            </button>
+          </div>
+        )}
       </form>
 
       {/* Existing zones */}

@@ -1,12 +1,43 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CONSERVATION_STATUS_LABELS, MEDICINAL_DISCLAIMER, PLANT_CATEGORIES } from "@agnesflora/constants";
 import type { ConservationStatus, PlantCategory } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
-import { createStudentDraft, submitStudentPlant, uploadStudentImage } from "@/lib/api";
+import {
+  type PublicLocationOption,
+  createStudentDraft,
+  fetchPublicFilterOptions,
+  fetchPublicLocations,
+  submitStudentPlant,
+  uploadStudentImage,
+} from "@/lib/api";
+
+const NEW_LOCATION_OPTION = "__NEW_LOCATION__";
+const DEFAULT_HABITATS = [
+  "Tropical",
+  "Coastal",
+  "Garden",
+  "Shade",
+  "Full Sun",
+  "Semi-shade",
+  "Wetland",
+  "Grassland",
+  "Forest",
+];
+
+function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const r = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
 
 export default function StudentAddPlantPage() {
   const { accessToken } = useAuth();
@@ -27,11 +58,76 @@ export default function StudentAddPlantPage() {
   const [gardenArea, setGardenArea] = useState("");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
+  const [locations, setLocations] = useState<PublicLocationOption[]>([]);
+  const [selectedLocation, setSelectedLocation] = useState<string>(NEW_LOCATION_OPTION);
+  const [familySuggestions, setFamilySuggestions] = useState<string[]>([]);
+  const [habitatSuggestions, setHabitatSuggestions] = useState<string[]>(DEFAULT_HABITATS);
   const [files, setFiles] = useState<File[]>([]);
   const [createdDraftId, setCreatedDraftId] = useState<string | null>(null);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicLocations()
+      .then((res) => {
+        if (!active) return;
+        setLocations(res.data ?? []);
+        if ((res.data ?? []).length > 0) {
+          setSelectedLocation("");
+        }
+      })
+      .catch(() => {
+        // Fallback to manual entry if unreachable
+      });
+    fetchPublicFilterOptions()
+      .then((res) => {
+        if (!active) return;
+        if (res.data?.families) setFamilySuggestions(res.data.families);
+        const mergedHabitats = Array.from(
+          new Set([...(res.data?.habitats ?? []), ...DEFAULT_HABITATS])
+        ).sort();
+        setHabitatSuggestions(mergedHabitats);
+      })
+      .catch(() => {
+        // Keep defaults
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSelectZone = (zoneCode: string) => {
+    setSelectedLocation(zoneCode);
+    if (zoneCode === NEW_LOCATION_OPTION) {
+      setCollegeBlock("");
+      setGardenArea("");
+      return;
+    }
+    const found = locations.find((z) => z.zone_code === zoneCode);
+    if (found) {
+      setGardenArea(found.zone_name);
+      setCollegeBlock(found.building_or_block ?? "");
+      if (found.latitude != null && !latitude.trim()) setLatitude(String(found.latitude));
+      if (found.longitude != null && !longitude.trim()) setLongitude(String(found.longitude));
+    }
+  };
+
+  const nearbyExistingZone = useMemo(() => {
+    if (selectedLocation !== NEW_LOCATION_OPTION) return null;
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    if (!latitude.trim() || !longitude.trim() || Number.isNaN(lat) || Number.isNaN(lng)) {
+      return null;
+    }
+    for (const z of locations) {
+      if (z.latitude == null || z.longitude == null) continue;
+      const dist = distanceMeters(lat, lng, z.latitude, z.longitude);
+      if (dist <= 15) return { zone: z, dist: Math.round(dist) };
+    }
+    return null;
+  }, [selectedLocation, latitude, longitude, locations]);
 
   const handleSave = async (submitNow: boolean) => {
     if (!accessToken) return;
@@ -116,7 +212,18 @@ export default function StudentAddPlantPage() {
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
-        <input className={inputCls} placeholder="Family" value={family} onChange={(e) => setFamily(e.target.value)} />
+        <input
+          className={inputCls}
+          list="af-family-options"
+          placeholder="Family (pick existing or type new)"
+          value={family}
+          onChange={(e) => setFamily(e.target.value)}
+        />
+        <datalist id="af-family-options">
+          {familySuggestions.map((fam) => (
+            <option key={fam} value={fam} />
+          ))}
+        </datalist>
         <input className={inputCls} placeholder="Genus" value={genus} onChange={(e) => setGenus(e.target.value)} />
         <input className={inputCls} placeholder="Species" value={species} onChange={(e) => setSpecies(e.target.value)} />
         <select className={inputCls} value={origin} onChange={(e) => setOrigin(e.target.value as "NATIVE" | "EXOTIC" | "UNKNOWN")}>
@@ -136,9 +243,64 @@ export default function StudentAddPlantPage() {
             </option>
           ))}
         </select>
-        <input className={inputCls} placeholder="Habitat" value={habitat} onChange={(e) => setHabitat(e.target.value)} />
-        <input className={inputCls} placeholder="College Block" value={collegeBlock} onChange={(e) => setCollegeBlock(e.target.value)} />
-        <input className={inputCls} placeholder="Garden Area" value={gardenArea} onChange={(e) => setGardenArea(e.target.value)} />
+        <input
+          className={inputCls}
+          list="af-habitat-options"
+          placeholder="Habitat (pick existing or type new)"
+          value={habitat}
+          onChange={(e) => setHabitat(e.target.value)}
+        />
+        <datalist id="af-habitat-options">
+          {habitatSuggestions.map((h) => (
+            <option key={h} value={h} />
+          ))}
+        </datalist>
+
+        {locations.length > 0 && (
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+              Campus Garden Zone (select existing to avoid duplicates, or add new)
+            </label>
+            <select
+              className={inputCls}
+              value={selectedLocation}
+              onChange={(e) => handleSelectZone(e.target.value)}
+            >
+              <option value="">— Select existing campus location —</option>
+              {locations.map((z) => (
+                <option key={z.zone_code} value={z.zone_code}>
+                  {z.zone_name}
+                  {z.building_or_block && z.building_or_block !== z.zone_name
+                    ? ` (${z.building_or_block})`
+                    : ""}
+                </option>
+              ))}
+              <option value={NEW_LOCATION_OPTION}>+ Add new campus location…</option>
+            </select>
+          </div>
+        )}
+
+        {(locations.length === 0 || selectedLocation === NEW_LOCATION_OPTION) && (
+          <>
+            <input className={inputCls} placeholder="New College Block" value={collegeBlock} onChange={(e) => setCollegeBlock(e.target.value)} />
+            <input className={inputCls} placeholder="New Garden Area" value={gardenArea} onChange={(e) => setGardenArea(e.target.value)} />
+          </>
+        )}
+
+        {nearbyExistingZone && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 sm:col-span-2">
+            <span>
+              Heads up: existing zone <strong>{nearbyExistingZone.zone.zone_name}</strong> is only ~{nearbyExistingZone.dist} m away from these coordinates.
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSelectZone(nearbyExistingZone.zone.zone_code)}
+              className="shrink-0 rounded-full border border-amber-600/50 px-3 py-1 font-semibold hover:bg-amber-500/20"
+            >
+              Use &ldquo;{nearbyExistingZone.zone.zone_name}&rdquo;
+            </button>
+          </div>
+        )}
         <div className="flex gap-2 sm:col-span-2">
           <input className={inputCls} placeholder="Latitude (optional GPS, e.g. 12.8736)" value={latitude} onChange={(e) => setLatitude(e.target.value)} />
           <input className={inputCls} placeholder="Longitude (optional GPS, e.g. 74.8421)" value={longitude} onChange={(e) => setLongitude(e.target.value)} />

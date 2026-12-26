@@ -15,6 +15,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFoundError
+from app.core.geo import find_nearby_location
 from app.core.logging import request_id_ctx
 from app.core.redis import get_cache_service, invalidate_public_catalog_cache, rate_limit
 from app.core.responses import APIResponse, PaginatedResponse, build_pagination
@@ -138,6 +139,7 @@ class AdminLocationRequest(BaseModel):
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     is_public: bool = True
+    allow_nearby_coordinates: bool = False
 
 
 class AdminLocationUpdateRequest(BaseModel):
@@ -148,6 +150,7 @@ class AdminLocationUpdateRequest(BaseModel):
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     is_public: bool | None = None
     clear_coordinates: bool = False
+    allow_nearby_coordinates: bool = False
 
 
 def _audit(
@@ -1405,7 +1408,32 @@ async def create_admin_location(
             message=f"Zone code '{body.zone_code}' already exists.",
             status_code=status.HTTP_409_CONFLICT,
         )
-    created = client.table("plant_locations").insert(body.model_dump()).execute().data or []
+    if (
+        not body.allow_nearby_coordinates
+        and body.latitude is not None
+        and body.longitude is not None
+    ):
+        all_locs = (
+            client.table("plant_locations")
+            .select("id, zone_code, zone_name, latitude, longitude")
+            .execute()
+            .data
+            or []
+        )
+        nearby = find_nearby_location(all_locs, body.latitude, body.longitude)
+        if nearby:
+            match_row, dist_m = nearby
+            raise AppError(
+                code="DUPLICATE_LOCATION_COORDINATES",
+                message=(
+                    f"Zone '{match_row.get('zone_name')}' ({match_row.get('zone_code')}) "
+                    f"already exists ~{dist_m:.0f} m away at those coordinates. "
+                    "Edit that zone or confirm to create a separate zone anyway."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+    payload = body.model_dump(exclude={"allow_nearby_coordinates"})
+    created = client.table("plant_locations").insert(payload).execute().data or []
     _audit(
         client,
         admin=admin,
@@ -1425,12 +1453,45 @@ async def update_admin_location(
     admin: AuthenticatedUser = Depends(require_roles("SUPER_ADMIN")),
 ) -> APIResponse[dict[str, Any]]:
     client = get_supabase_admin()
-    updates = body.model_dump(exclude_none=True, exclude={"clear_coordinates"})
+    updates = body.model_dump(
+        exclude_none=True, exclude={"clear_coordinates", "allow_nearby_coordinates"}
+    )
     if body.clear_coordinates:
         updates["latitude"] = None
         updates["longitude"] = None
     if not updates:
         raise AppError("EMPTY_UPDATE", "No fields provided to update.", status_code=400)
+    if (
+        not body.clear_coordinates
+        and not body.allow_nearby_coordinates
+        and "latitude" in updates
+        and "longitude" in updates
+        and updates["latitude"] is not None
+        and updates["longitude"] is not None
+    ):
+        all_locs = (
+            client.table("plant_locations")
+            .select("id, zone_code, zone_name, latitude, longitude")
+            .execute()
+            .data
+            or []
+        )
+        nearby = find_nearby_location(
+            all_locs,
+            float(updates["latitude"]),
+            float(updates["longitude"]),
+            exclude_id=location_id,
+        )
+        if nearby:
+            match_row, dist_m = nearby
+            raise AppError(
+                code="DUPLICATE_LOCATION_COORDINATES",
+                message=(
+                    f"Zone '{match_row.get('zone_name')}' ({match_row.get('zone_code')}) "
+                    f"already exists ~{dist_m:.0f} m away at those coordinates."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            )
     updated = (
         client.table("plant_locations")
         .update(updates)

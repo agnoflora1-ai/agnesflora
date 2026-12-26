@@ -17,6 +17,7 @@ from app.api.v1.routes.student import (
     _signed_url_safe,
 )
 from app.core.errors import AppError, NotFoundError
+from app.core.geo import find_nearby_location
 from app.core.logging import request_id_ctx
 from app.core.redis import invalidate_public_catalog_cache, rate_limit
 from app.core.responses import APIResponse, PaginatedResponse, build_pagination
@@ -621,28 +622,27 @@ def _resolve_or_create_taxonomy(
     payload: dict[str, Any],
     scientific_name: str,
 ) -> str | None:
-    """Find or create a plant_taxonomy row when family, genus, or species are supplied."""
-    family = str(payload.get("family") or "").strip()
-    genus = str(payload.get("genus") or "").strip()
-    species = str(payload.get("species") or "").strip()
+    """Find (case-insensitively) or create a normalized plant_taxonomy row."""
+    family = re.sub(r"\s+", " ", str(payload.get("family") or "").strip())
+    genus = re.sub(r"\s+", " ", str(payload.get("genus") or "").strip())
+    species = re.sub(r"\s+", " ", str(payload.get("species") or "").strip())
+    clean_sci = re.sub(r"\s+", " ", scientific_name.strip())
     if not (family or genus or species):
         return None
-    sci_parts = scientific_name.strip().split()
-    eff_genus = genus if len(genus) >= 2 else (sci_parts[0] if sci_parts else "")
-    eff_species = (
-        species
-        if len(species) >= 2
-        else (sci_parts[1] if len(sci_parts) >= 2 else "sp.")
-    )
-    eff_family = family if len(family) >= 2 else "Unclassified"
+    sci_parts = clean_sci.split()
+    eff_genus = (genus if len(genus) >= 2 else (sci_parts[0] if sci_parts else "")).title()
+    raw_species = species if len(species) >= 2 else (sci_parts[1] if len(sci_parts) >= 2 else "sp.")
+    eff_species = raw_species.lower()
+    eff_family = family.title() if len(family) >= 2 else "Unclassified"
     if len(eff_genus) < 2 or len(eff_species) < 2:
         return None
-    canonical_sci = scientific_name.strip()[:220] or f"{eff_genus} {eff_species}"
+    canonical_sci = (clean_sci[:220] or f"{eff_genus} {eff_species}").strip()
     try:
+        # Case-insensitive lookup prevents "Mangifera indica" vs "mangifera indica" duplicates
         existing = (
             client.table("plant_taxonomy")
             .select("id")
-            .eq("scientific_name", canonical_sci)
+            .ilike("scientific_name", canonical_sci)
             .limit(1)
             .execute()
             .data
@@ -650,6 +650,26 @@ def _resolve_or_create_taxonomy(
         )
         if existing:
             return str(existing[0]["id"])
+        # Reuse canonical casing of an existing family if present
+        if eff_family != "Unclassified":
+            fam_match = (
+                client.table("plant_taxonomy")
+                .select("family")
+                .ilike("family", eff_family)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if fam_match and fam_match[0].get("family"):
+                eff_family = str(fam_match[0]["family"])
+        # Format new scientific name cleanly: Genus species (+ optional trailing author/epithet)
+        normalized_sci = (
+            f"{sci_parts[0].title()} {sci_parts[1].lower()}"
+            + (f" {' '.join(sci_parts[2:])}" if len(sci_parts) > 2 else "")
+            if len(sci_parts) >= 2
+            else f"{eff_genus} {eff_species}"
+        )[:220]
         created = (
             client.table("plant_taxonomy")
             .insert(
@@ -657,7 +677,7 @@ def _resolve_or_create_taxonomy(
                     "family": eff_family[:120],
                     "genus": eff_genus[:120],
                     "species": eff_species[:120],
-                    "scientific_name": canonical_sci,
+                    "scientific_name": normalized_sci,
                 }
             )
             .execute()
@@ -675,9 +695,14 @@ def _resolve_or_create_location(
     client: Any,
     payload: dict[str, Any],
 ) -> str | None:
-    """Find or create a public plant_locations row from garden_area / college_block."""
-    garden_area = str(payload.get("garden_area") or "").strip()
-    college_block = str(payload.get("college_block") or "").strip()
+    """Find an existing plant_locations row (code, name, or <=15 m GPS) or create a new one."""
+    garden_area = re.sub(r"\s+", " ", str(payload.get("garden_area") or "").strip())
+    college_block = re.sub(r"\s+", " ", str(payload.get("college_block") or "").strip())
+    raw_lat = payload.get("latitude")
+    raw_lng = payload.get("longitude")
+    lat_val = float(raw_lat) if isinstance(raw_lat, int | float) else None
+    lng_val = float(raw_lng) if isinstance(raw_lng, int | float) else None
+
     if not (garden_area or college_block):
         return None
     zone_name = (garden_area or college_block)[:160]
@@ -688,6 +713,7 @@ def _resolve_or_create_location(
     if len(zone_code) < 2:
         zone_code = "CAMPUS_ZONE"
     try:
+        # 1. Exact zone_code match
         existing = (
             client.table("plant_locations")
             .select("id")
@@ -699,11 +725,35 @@ def _resolve_or_create_location(
         )
         if existing:
             return str(existing[0]["id"])
+
+        # 2. Case-insensitive zone_name match
+        by_name = (
+            client.table("plant_locations")
+            .select("id")
+            .ilike("zone_name", zone_name)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_name:
+            return str(by_name[0]["id"])
+
+        # 3. Coordinate proximity match (<= 15 m) so slight spelling changes reuse same zone
+        if lat_val is not None and lng_val is not None:
+            all_locs = (
+                client.table("plant_locations")
+                .select("id, zone_name, latitude, longitude")
+                .execute()
+                .data
+                or []
+            )
+            nearby = find_nearby_location(all_locs, lat_val, lng_val)
+            if nearby:
+                return str(nearby[0]["id"])
+
+        # 4. Otherwise genuinely new zone — create it cleanly
         loc_desc = str(payload.get("location_description") or "").strip() or None
-        raw_lat = payload.get("latitude")
-        raw_lng = payload.get("longitude")
-        lat_val = float(raw_lat) if isinstance(raw_lat, int | float) else None
-        lng_val = float(raw_lng) if isinstance(raw_lng, int | float) else None
         created = (
             client.table("plant_locations")
             .insert(

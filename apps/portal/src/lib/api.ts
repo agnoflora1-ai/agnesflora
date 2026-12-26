@@ -407,9 +407,29 @@ export interface AdminLocationRecord {
 export const fetchAdminLocations = (token: string) =>
   apiRequest<APIResponse<AdminLocationRecord[]>>("/api/v1/admin/locations", { token });
 
+export interface PublicLocationOption {
+  id: string;
+  zone_code: string;
+  zone_name: string;
+  building_or_block?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface PublicFilterOptions {
+  families: string[];
+  habitats: string[];
+}
+
+export const fetchPublicLocations = () =>
+  apiRequest<APIResponse<PublicLocationOption[]>>(API_ENDPOINTS.CAMPUS_LOCATIONS);
+
+export const fetchPublicFilterOptions = () =>
+  apiRequest<APIResponse<PublicFilterOptions>>(API_ENDPOINTS.PLANT_FILTERS);
+
 export const createAdminLocation = (
   token: string,
-  body: Omit<AdminLocationRecord, "id">
+  body: Omit<AdminLocationRecord, "id"> & { allow_nearby_coordinates?: boolean }
 ) =>
   apiRequest<APIResponse<AdminLocationRecord>>("/api/v1/admin/locations", {
     token,
@@ -420,7 +440,10 @@ export const createAdminLocation = (
 export const updateAdminLocation = (
   token: string,
   locationId: string,
-  body: Partial<Omit<AdminLocationRecord, "id" | "zone_code">> & { clear_coordinates?: boolean }
+  body: Partial<Omit<AdminLocationRecord, "id" | "zone_code">> & {
+    clear_coordinates?: boolean;
+    allow_nearby_coordinates?: boolean;
+  }
 ) =>
   apiRequest<APIResponse<AdminLocationRecord>>(`/api/v1/admin/locations/${locationId}`, {
     token,
