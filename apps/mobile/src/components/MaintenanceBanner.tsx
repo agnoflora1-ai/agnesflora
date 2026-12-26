@@ -56,10 +56,23 @@ export function MaintenanceBanner() {
   if (status.window_status === "ENDED" || status.window_status === "INACTIVE") return null;
 
   const isScheduled = status.window_status === "SCHEDULED";
-  const from = status.scheduled_start_at
-    ? new Date(status.scheduled_start_at).toLocaleString()
-    : null;
-  const to = status.scheduled_end_at ? new Date(status.scheduled_end_at).toLocaleString() : null;
+  const fmtIst = (iso?: string | null) => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return (
+      d.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }) + " IST"
+    );
+  };
+  const from = fmtIst(status.scheduled_start_at);
+  const to = fmtIst(status.scheduled_end_at);
   const dur = formatDuration(status.duration_minutes);
 
   return (

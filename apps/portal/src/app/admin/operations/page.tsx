@@ -28,24 +28,30 @@ interface SecurityEventItem {
   created_at: string;
 }
 
-function isoToLocalInput(iso?: string | null): string {
+const IST_OFFSET_MS = 330 * 60_000; // UTC+05:30
+
+function isoToIstInput(iso?: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${ist.getUTCFullYear()}-${pad(ist.getUTCMonth() + 1)}-${pad(ist.getUTCDate())}T${pad(ist.getUTCHours())}:${pad(ist.getUTCMinutes())}`;
 }
 
-function localInputToIso(val: string): string | null {
+function istInputToIso(val: string): string | null {
   if (!val) return null;
-  const d = new Date(val);
+  // Interpret YYYY-MM-DDTHH:mm explicitly as Asia/Kolkata (IST, +05:30)
+  const d = new Date(`${val}:00+05:30`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 function formatDurationLabel(startVal: string, endVal: string): string | null {
-  if (!startVal || !endVal) return null;
-  const s = new Date(startVal).getTime();
-  const e = new Date(endVal).getTime();
+  const sIso = istInputToIso(startVal);
+  const eIso = istInputToIso(endVal);
+  if (!sIso || !eIso) return null;
+  const s = new Date(sIso).getTime();
+  const e = new Date(eIso).getTime();
   if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return null;
   const mins = Math.round((e - s) / 60000);
   const h = Math.floor(mins / 60);
@@ -90,8 +96,8 @@ export default function AdminOperationsPage() {
       setPortalMaint(Boolean(m.data.portal_enabled));
       setMobileMaint(Boolean(m.data.mobile_enabled));
       setMaintMsg(m.data.message ?? "");
-      setSchedStart(isoToLocalInput(m.data.scheduled_start_at));
-      setSchedEnd(isoToLocalInput(m.data.scheduled_end_at ?? m.data.expected_completion_at));
+      setSchedStart(isoToIstInput(m.data.scheduled_start_at));
+      setSchedEnd(isoToIstInput(m.data.scheduled_end_at ?? m.data.expected_completion_at));
       setWindowStatus(m.data.window_status ?? "INACTIVE");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load operations telemetry.");
@@ -105,11 +111,11 @@ export default function AdminOperationsPage() {
   }, [load]);
 
   const applyDurationPreset = (minutes: number) => {
-    const startDate = schedStart ? new Date(schedStart) : new Date();
-    const base = Number.isNaN(startDate.getTime()) ? new Date() : startDate;
-    const endDate = new Date(base.getTime() + minutes * 60_000);
-    if (!schedStart) setSchedStart(isoToLocalInput(base.toISOString()));
-    setSchedEnd(isoToLocalInput(endDate.toISOString()));
+    const startIso = istInputToIso(schedStart) ?? new Date().toISOString();
+    const baseMs = new Date(startIso).getTime();
+    const endIso = new Date(baseMs + minutes * 60_000).toISOString();
+    if (!schedStart) setSchedStart(isoToIstInput(startIso));
+    setSchedEnd(isoToIstInput(endIso));
   };
 
   const handleSaveMaintenance = async (e: React.FormEvent) => {
@@ -118,8 +124,8 @@ export default function AdminOperationsPage() {
     setSavingMaint(true);
     setError(null);
     setNotice(null);
-    const startIso = localInputToIso(schedStart);
-    const endIso = localInputToIso(schedEnd);
+    const startIso = istInputToIso(schedStart);
+    const endIso = istInputToIso(schedEnd);
     if (startIso && endIso && new Date(endIso) <= new Date(startIso)) {
       setError("Scheduled end time must be after the start time.");
       setSavingMaint(false);
@@ -252,7 +258,7 @@ export default function AdminOperationsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                    Scheduled From (local time, optional)
+                    Scheduled From (IST — UTC+05:30, optional)
                   </label>
                   <input
                     type="datetime-local"
@@ -263,7 +269,7 @@ export default function AdminOperationsPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                    Scheduled To (local time, optional)
+                    Scheduled To (IST — UTC+05:30, optional)
                   </label>
                   <input
                     type="datetime-local"
