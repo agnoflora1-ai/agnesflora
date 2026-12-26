@@ -105,6 +105,17 @@ export function PlantDetailView({
     plant.longitude !== null &&
     plant.longitude !== undefined;
 
+  const mapLat = hasCoords
+    ? plant.latitude!
+    : (plant.location?.latitude ?? null);
+  const mapLng = hasCoords
+    ? plant.longitude!
+    : (plant.location?.longitude ?? null);
+  const googleMapsUrl =
+    mapLat !== null && mapLng !== null
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapLat},${mapLng}`)}`
+      : null;
+
   const taxonomyBreadcrumbs = plant.taxonomy
     ? [
         { label: "Kingdom", value: plant.taxonomy.kingdom },
@@ -396,12 +407,24 @@ export function PlantDetailView({
                 <dd className="mt-1 flex flex-col gap-0.5 text-sm font-semibold text-[var(--text-primary)]">
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 shrink-0 text-emeraldBrand dark:text-emeraldBrand-dark" />
-                    <Link
-                      href={`/explore?location_code=${encodeURIComponent(plant.location.zone_code)}`}
-                      className="hover:underline"
-                    >
-                      {plant.location.zone_name}
-                    </Link>
+                    {googleMapsUrl ? (
+                      <a
+                        href={googleMapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
+                        title="Open exact coordinates in Google Maps"
+                      >
+                        {plant.location.zone_name} ↗
+                      </a>
+                    ) : (
+                      <Link
+                        href={`/explore?location_code=${encodeURIComponent(plant.location.zone_code)}`}
+                        className="hover:underline"
+                      >
+                        {plant.location.zone_name}
+                      </Link>
+                    )}
                   </span>
                   {plant.location.building_or_block &&
                     plant.location.building_or_block !== plant.location.zone_name && (
@@ -409,6 +432,16 @@ export function PlantDetailView({
                         Block: {plant.location.building_or_block}
                       </span>
                     )}
+                  {googleMapsUrl && (
+                    <a
+                      href={googleMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pl-5 text-[11px] font-medium text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
+                    >
+                      Open in Google Maps →
+                    </a>
+                  )}
                 </dd>
               </div>
             )}
@@ -436,13 +469,20 @@ export function PlantDetailView({
                 <dd className="mt-1 text-sm text-[var(--text-primary)]">{plant.blooming_season}</dd>
               </div>
             )}
-            {hasCoords && (
+            {googleMapsUrl && mapLat !== null && mapLng !== null && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
                   Verified Coordinates
                 </dt>
                 <dd className="mt-1 font-mono text-xs text-[var(--text-primary)]">
-                  {plant.latitude!.toFixed(5)}, {plant.longitude!.toFixed(5)}
+                  <a
+                    href={googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
+                  >
+                    {mapLat.toFixed(5)}, {mapLng.toFixed(5)} ↗
+                  </a>
                 </dd>
               </div>
             )}
