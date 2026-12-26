@@ -23,7 +23,7 @@ from app.core.responses import APIResponse, PaginatedResponse, build_pagination
 from app.core.security import AuthenticatedUser, require_roles
 from app.core.storage import BUCKET_PLANT_IMAGES, get_storage_service
 from app.core.supabase import get_supabase_admin
-from app.models.schemas import NotificationItem, PlantCategory
+from app.models.schemas import ConservationStatus, NotificationItem, PlantCategory
 
 logger = logging.getLogger("agnesflora.teacher")
 
@@ -94,6 +94,7 @@ class UpdateTeacherPlantRequest(BaseModel):
     habitat: str | None = Field(default=None, max_length=500)
     native_region: str | None = Field(default=None, max_length=300)
     medicinal_uses: str | None = Field(default=None, max_length=2000)
+    conservation_status: ConservationStatus | None = None
     edit_reason: str | None = Field(default=None, max_length=500)
 
 

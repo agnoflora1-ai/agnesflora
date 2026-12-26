@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Eye, Search, X } from "lucide-react";
+import { CONSERVATION_STATUS_LABELS } from "@agnesflora/constants";
+import type { ConservationStatus } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -342,6 +344,14 @@ export default function TeacherSubmissionsPage() {
                 <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
                   <DetailRow label="Category" value={p.category} />
                   <DetailRow label="Origin" value={p.origin_type} />
+                  <DetailRow
+                    label="Conservation Status"
+                    value={
+                      CONSERVATION_STATUS_LABELS[
+                        (String(p.conservation_status || "UNKNOWN") as ConservationStatus)
+                      ] ?? String(p.conservation_status || "Not Assessed")
+                    }
+                  />
                   <DetailRow label="Kannada Name" value={p.kannada_name} />
                   <DetailRow label="Malayalam / Hindi" value={[p.malayalam_name, p.hindi_name].filter(Boolean).join(" / ")} />
                   <DetailRow label="Family" value={p.family} />

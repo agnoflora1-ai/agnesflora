@@ -613,7 +613,7 @@ export default function AddPlantWizardScreen() {
               <FormField label="Growing Conditions" multiline value={form.growing_conditions} onChangeText={(v) => setField("growing_conditions", v)} />
               <Text style={[styles.label, { color: colors.textSecondary }]}>Conservation Status</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {(["UNKNOWN", "LEAST_CONCERN", "NEAR_THREATENED", "VULNERABLE", "ENDANGERED", "CULTIVATED"] as ConservationStatus[]).map((cs) => {
+                {(["UNKNOWN", "LEAST_CONCERN", "NEAR_THREATENED", "VULNERABLE", "ENDANGERED", "CRITICALLY_ENDANGERED", "CULTIVATED"] as ConservationStatus[]).map((cs) => {
                   const active = form.conservation_status === cs;
                   return (
                     <Pressable

@@ -3,6 +3,7 @@ import type {
   APIErrorResponse,
   APIResponse,
   AppRole,
+  ConservationStatus,
   PaginatedResponse,
   PlantSubmissionPayload,
   UserProfile,
@@ -220,6 +221,20 @@ export const teacherRequestCorrections = (
 
 export const fetchTeacherPlants = (token: string) =>
   apiRequest<APIResponse<Array<Record<string, unknown>>>>(API_ENDPOINTS.TEACHER_PLANTS, { token });
+
+export const updatePlantConservationStatus = (
+  token: string,
+  plantId: string,
+  conservation_status: ConservationStatus
+) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.TEACHER_PLANT_DETAIL(plantId), {
+    token,
+    method: "PATCH",
+    body: {
+      conservation_status,
+      edit_reason: `Updated conservation status to ${conservation_status}`,
+    },
+  });
 
 export const syncApprovedImages = (token: string) =>
   apiRequest<

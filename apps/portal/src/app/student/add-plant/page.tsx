@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { MEDICINAL_DISCLAIMER, PLANT_CATEGORIES } from "@agnesflora/constants";
-import type { PlantCategory } from "@agnesflora/shared-types";
+import { CONSERVATION_STATUS_LABELS, MEDICINAL_DISCLAIMER, PLANT_CATEGORIES } from "@agnesflora/constants";
+import type { ConservationStatus, PlantCategory } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
 import { createStudentDraft, submitStudentPlant, uploadStudentImage } from "@/lib/api";
@@ -21,6 +21,7 @@ export default function StudentAddPlantPage() {
   const [description, setDescription] = useState("");
   const [habitat, setHabitat] = useState("");
   const [origin, setOrigin] = useState<"NATIVE" | "EXOTIC" | "UNKNOWN">("UNKNOWN");
+  const [conservationStatus, setConservationStatus] = useState<ConservationStatus>("UNKNOWN");
   const [medicinalUses, setMedicinalUses] = useState("");
   const [collegeBlock, setCollegeBlock] = useState("");
   const [gardenArea, setGardenArea] = useState("");
@@ -54,6 +55,7 @@ export default function StudentAddPlantPage() {
           general_description: description.trim() || undefined,
           habitat: habitat.trim() || undefined,
           origin_type: origin,
+          conservation_status: conservationStatus,
           medicinal_uses: medicinalUses.trim() || undefined,
           college_block: collegeBlock.trim() || undefined,
           garden_area: gardenArea.trim() || undefined,
@@ -117,6 +119,18 @@ export default function StudentAddPlantPage() {
           <option value="UNKNOWN">Origin: Unknown</option>
           <option value="NATIVE">Native</option>
           <option value="EXOTIC">Exotic</option>
+        </select>
+        <select
+          aria-label="Conservation Status"
+          className={inputCls}
+          value={conservationStatus}
+          onChange={(e) => setConservationStatus(e.target.value as ConservationStatus)}
+        >
+          {(Object.keys(CONSERVATION_STATUS_LABELS) as ConservationStatus[]).map((cs) => (
+            <option key={cs} value={cs}>
+              Conservation: {CONSERVATION_STATUS_LABELS[cs]}
+            </option>
+          ))}
         </select>
         <input className={inputCls} placeholder="Habitat" value={habitat} onChange={(e) => setHabitat(e.target.value)} />
         <input className={inputCls} placeholder="College Block" value={collegeBlock} onChange={(e) => setCollegeBlock(e.target.value)} />

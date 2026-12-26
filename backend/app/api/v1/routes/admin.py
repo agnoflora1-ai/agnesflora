@@ -20,7 +20,7 @@ from app.core.redis import get_cache_service, invalidate_public_catalog_cache, r
 from app.core.responses import APIResponse, PaginatedResponse, build_pagination
 from app.core.security import AppRole, AuthenticatedUser, require_roles
 from app.core.supabase import check_supabase_readiness, get_supabase_admin
-from app.models.schemas import NotificationItem
+from app.models.schemas import ConservationStatus, NotificationItem
 
 logger = logging.getLogger("agnesflora.admin")
 
@@ -125,6 +125,7 @@ class AdminPlantUpdateRequest(BaseModel):
     category: str | None = None
     description: str | None = Field(default=None, max_length=3000)
     habitat: str | None = Field(default=None, max_length=500)
+    conservation_status: ConservationStatus | None = None
     edit_reason: str | None = Field(default=None, max_length=500)
 
 

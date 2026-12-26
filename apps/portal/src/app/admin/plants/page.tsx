@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Search } from "lucide-react";
-import { API_ENDPOINTS } from "@agnesflora/constants";
+import { API_ENDPOINTS, CONSERVATION_STATUS_LABELS } from "@agnesflora/constants";
+import type { ConservationStatus } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -14,6 +15,7 @@ import {
   fetchAdminPlants,
   syncApprovedImages,
   triggerBrowserDownload,
+  updatePlantConservationStatus,
 } from "@/lib/api";
 
 export default function AdminPlantsPage() {
@@ -27,7 +29,27 @@ export default function AdminPlantsPage() {
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleConservationChange = async (plantId: string, next: ConservationStatus) => {
+    if (!accessToken) return;
+    setSavingStatusId(plantId);
+    setError(null);
+    try {
+      await updatePlantConservationStatus(accessToken, plantId, next);
+      setPlants((prev) =>
+        prev.map((row) =>
+          String(row.id) === plantId ? { ...row, conservation_status: next } : row
+        )
+      );
+      setNotice(`Conservation status updated to ${CONSERVATION_STATUS_LABELS[next]}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update conservation status.");
+    } finally {
+      setSavingStatusId(null);
+    }
+  };
 
   const handleSyncPhotos = async () => {
     if (!accessToken) return;
@@ -233,6 +255,21 @@ export default function AdminPlantsPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label={`Conservation status for ${String(p.common_name ?? "")}`}
+                    value={String(p.conservation_status ?? "UNKNOWN")}
+                    disabled={savingStatusId === id}
+                    onChange={(e) =>
+                      void handleConservationChange(id, e.target.value as ConservationStatus)
+                    }
+                    className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    {(Object.keys(CONSERVATION_STATUS_LABELS) as ConservationStatus[]).map((cs) => (
+                      <option key={cs} value={cs}>
+                        {CONSERVATION_STATUS_LABELS[cs]}
+                      </option>
+                    ))}
+                  </select>
                   <StatusBadge status={isArchived ? "ARCHIVED" : status} />
                   {status === "APPROVED" && !isArchived && (
                     <>
