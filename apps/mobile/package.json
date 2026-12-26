@@ -2,13 +2,14 @@
   "name": "@agnesflora/mobile",
   "version": "0.1.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.js",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
+    "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"app/**/*.{ts,tsx}\" \"src/**/*.{ts,tsx}\" || exit 0",
-    "export:android": "expo export --platform android"
+    "export:android": "expo export --platform android",
+    "ios": "expo run:ios"
   },
   "dependencies": {
     "@agnesflora/constants": "workspace:*",
