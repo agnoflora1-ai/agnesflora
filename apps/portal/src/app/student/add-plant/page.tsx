@@ -1,0 +1,148 @@
+"use client";
+
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { MEDICINAL_DISCLAIMER, PLANT_CATEGORIES } from "@agnesflora/constants";
+import type { PlantCategory } from "@agnesflora/shared-types";
+import { useAuth } from "@/components/AuthContext";
+import { PortalShell } from "@/components/PortalShell";
+import { createStudentDraft, submitStudentPlant, uploadStudentImage } from "@/lib/api";
+
+export default function StudentAddPlantPage() {
+  const { accessToken } = useAuth();
+  const router = useRouter();
+  const [commonName, setCommonName] = useState("");
+  const [scientificName, setScientificName] = useState("");
+  const [kannadaName, setKannadaName] = useState("");
+  const [category, setCategory] = useState<PlantCategory>("TREE");
+  const [family, setFamily] = useState("");
+  const [genus, setGenus] = useState("");
+  const [species, setSpecies] = useState("");
+  const [description, setDescription] = useState("");
+  const [habitat, setHabitat] = useState("");
+  const [origin, setOrigin] = useState<"NATIVE" | "EXOTIC" | "UNKNOWN">("UNKNOWN");
+  const [medicinalUses, setMedicinalUses] = useState("");
+  const [collegeBlock, setCollegeBlock] = useState("");
+  const [gardenArea, setGardenArea] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSave = async (submitNow: boolean) => {
+    if (!accessToken) return;
+    if (commonName.trim().length < 2 || scientificName.trim().length < 2) {
+      setError("Common name and scientific name are required.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await createStudentDraft(accessToken, {
+        common_name: commonName.trim(),
+        scientific_name: scientificName.trim(),
+        kannada_name: kannadaName.trim() || undefined,
+        category,
+        family: family.trim() || undefined,
+        genus: genus.trim() || undefined,
+        species: species.trim() || undefined,
+        general_description: description.trim() || undefined,
+        habitat: habitat.trim() || undefined,
+        origin_type: origin,
+        medicinal_uses: medicinalUses.trim() || undefined,
+        college_block: collegeBlock.trim() || undefined,
+        garden_area: gardenArea.trim() || undefined,
+      });
+      const subId = created.data.id;
+      for (const f of files) {
+        await uploadStudentImage(accessToken, subId, f, "WHOLE_PLANT");
+      }
+      if (submitNow) {
+        await submitStudentPlant(accessToken, subId);
+      }
+      router.push("/student/my-plants");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save plant record.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inputCls =
+    "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emeraldBrand";
+
+  return (
+    <PortalShell allowedRoles={["STUDENT"]}>
+      <h1 className="font-display text-4xl font-semibold">Add Campus Plant</h1>
+      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        Save as a draft or submit directly for faculty verification.
+      </p>
+
+      {error && (
+        <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
+      <div className="portal-card mt-6 grid gap-4 p-6 sm:grid-cols-2">
+        <input className={inputCls} placeholder="Common Name *" value={commonName} onChange={(e) => setCommonName(e.target.value)} />
+        <input className={inputCls} placeholder="Scientific Name *" value={scientificName} onChange={(e) => setScientificName(e.target.value)} />
+        <input className={inputCls} placeholder="Local Kannada Name" value={kannadaName} onChange={(e) => setKannadaName(e.target.value)} />
+        <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value as PlantCategory)}>
+          {PLANT_CATEGORIES.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <input className={inputCls} placeholder="Family" value={family} onChange={(e) => setFamily(e.target.value)} />
+        <input className={inputCls} placeholder="Genus" value={genus} onChange={(e) => setGenus(e.target.value)} />
+        <input className={inputCls} placeholder="Species" value={species} onChange={(e) => setSpecies(e.target.value)} />
+        <select className={inputCls} value={origin} onChange={(e) => setOrigin(e.target.value as "NATIVE" | "EXOTIC" | "UNKNOWN")}>
+          <option value="UNKNOWN">Origin: Unknown</option>
+          <option value="NATIVE">Native</option>
+          <option value="EXOTIC">Exotic</option>
+        </select>
+        <input className={inputCls} placeholder="Habitat" value={habitat} onChange={(e) => setHabitat(e.target.value)} />
+        <input className={inputCls} placeholder="College Block" value={collegeBlock} onChange={(e) => setCollegeBlock(e.target.value)} />
+        <input className={inputCls} placeholder="Garden Area" value={gardenArea} onChange={(e) => setGardenArea(e.target.value)} />
+        <textarea className={`${inputCls} sm:col-span-2`} rows={3} placeholder="General Botanical Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+        <div className="sm:col-span-2">
+          <textarea className={inputCls} rows={2} placeholder="Medicinal Uses (educational only)" value={medicinalUses} onChange={(e) => setMedicinalUses(e.target.value)} />
+          <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{MEDICINAL_DISCLAIMER}</p>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+            Plant Photographs (JPEG/PNG/WebP, max 10 MB each)
+          </label>
+          <input
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            className="text-xs"
+          />
+          {files.length > 0 && (
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{files.length} photo(s) selected.</p>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleSave(false)}
+          className="rounded-full border border-[var(--border)] px-6 py-2.5 text-sm font-semibold disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Save as Draft"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleSave(true)}
+          className="rounded-full bg-forest px-6 py-2.5 text-sm font-semibold text-ivory disabled:opacity-50"
+        >
+          {busy ? "Submitting…" : "Submit for Verification"}
+        </button>
+      </div>
+    </PortalShell>
+  );
+}

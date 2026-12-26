@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f8f6f0;
+  --surface: #ffffff;
+  --surface-elevated: #efece2;
+  --border: rgba(13, 59, 46, 0.14);
+  --text-primary: #0d241c;
+  --text-secondary: #3b594d;
+  --text-muted: #60786d;
+}
+
+.dark {
+  --bg: #071712;
+  --surface: #0c221b;
+  --surface-elevated: #122f25;
+  --border: rgba(201, 218, 207, 0.16);
+  --text-primary: #f4f1e8;
+  --text-secondary: #c9dacf;
+  --text-muted: #8aa396;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+.portal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+}

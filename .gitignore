@@ -17,8 +17,11 @@ env/
 *.egg-info/
 
 # Next.js
+.next/
 apps/web/.next/
 apps/web/out/
+apps/portal/.next/
+apps/portal/out/
 next-env.d.ts
 
 # Expo / React Native / Android

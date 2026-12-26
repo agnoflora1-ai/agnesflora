@@ -1,0 +1,6 @@
+{
+  "framework": "nextjs",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "cd ../.. && pnpm build:packages && pnpm --filter @agnesflora/portal build",
+  "outputDirectory": ".next"
+}
