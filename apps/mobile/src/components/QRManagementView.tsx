@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -139,13 +141,23 @@ export function QRManagementView({ plantId }: { plantId: string }) {
   const handleShareUrl = async () => {
     if (!record?.permanent_url) return;
     try {
-      await Share.share({
-        title: record.plant.common_name,
-        message: `${record.plant.common_name} (${record.code}) — AgnesFlora\n${record.permanent_url}`,
-        url: record.permanent_url,
-      });
+      const msg = `${record.plant.common_name} (${record.code}) — AgnesFlora\n${record.permanent_url}`;
+      await Share.share(
+        Platform.OS === "android"
+          ? { title: record.plant.common_name, message: msg }
+          : { title: record.plant.common_name, message: msg, url: record.permanent_url }
+      );
     } catch (err) {
       Alert.alert("Share Failed", err instanceof Error ? err.message : "Could not share URL.");
+    }
+  };
+
+  const handleOpenUrl = async () => {
+    if (!record?.permanent_url) return;
+    try {
+      await Linking.openURL(record.permanent_url);
+    } catch {
+      Alert.alert("Open Failed", `Could not open:\n${record.permanent_url}`);
     }
   };
 
@@ -304,11 +316,20 @@ export function QRManagementView({ plantId }: { plantId: string }) {
                   style={{ flex: 1 }}
                 />
               </View>
-              <AnimatedButton
-                title="Share Permanent URL"
-                variant="outline"
-                onPress={() => void handleShareUrl()}
-              />
+              <View style={styles.btnRow}>
+                <AnimatedButton
+                  title="Share URL"
+                  variant="outline"
+                  onPress={() => void handleShareUrl()}
+                  style={{ flex: 1 }}
+                />
+                <AnimatedButton
+                  title="Open Link"
+                  variant="outline"
+                  onPress={() => void handleOpenUrl()}
+                  style={{ flex: 1 }}
+                />
+              </View>
               <AnimatedButton
                 title="Check Public Profile Readiness"
                 variant="outline"
@@ -475,7 +496,7 @@ export function QRManagementView({ plantId }: { plantId: string }) {
           </Text>
 
           <AnimatedButton
-            title="Generate & Share PDF Label"
+            title="Save PDF Label to Device"
             loading={busy}
             onPress={() => void handleGeneratePDF()}
             style={{ marginTop: 14 }}
