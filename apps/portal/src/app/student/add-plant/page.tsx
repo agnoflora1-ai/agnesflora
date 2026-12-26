@@ -25,6 +25,8 @@ export default function StudentAddPlantPage() {
   const [collegeBlock, setCollegeBlock] = useState("");
   const [gardenArea, setGardenArea] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [createdDraftId, setCreatedDraftId] = useState<string | null>(null);
+  const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,32 +38,43 @@ export default function StudentAddPlantPage() {
     }
     setBusy(true);
     setError(null);
+    setProgressMsg(null);
     try {
-      const created = await createStudentDraft(accessToken, {
-        common_name: commonName.trim(),
-        scientific_name: scientificName.trim(),
-        kannada_name: kannadaName.trim() || undefined,
-        category,
-        family: family.trim() || undefined,
-        genus: genus.trim() || undefined,
-        species: species.trim() || undefined,
-        general_description: description.trim() || undefined,
-        habitat: habitat.trim() || undefined,
-        origin_type: origin,
-        medicinal_uses: medicinalUses.trim() || undefined,
-        college_block: collegeBlock.trim() || undefined,
-        garden_area: gardenArea.trim() || undefined,
-      });
-      const subId = created.data.id;
-      for (const f of files) {
+      let subId = createdDraftId;
+      if (!subId) {
+        setProgressMsg("Saving plant draft…");
+        const created = await createStudentDraft(accessToken, {
+          common_name: commonName.trim(),
+          scientific_name: scientificName.trim(),
+          kannada_name: kannadaName.trim() || undefined,
+          category,
+          family: family.trim() || undefined,
+          genus: genus.trim() || undefined,
+          species: species.trim() || undefined,
+          general_description: description.trim() || undefined,
+          habitat: habitat.trim() || undefined,
+          origin_type: origin,
+          medicinal_uses: medicinalUses.trim() || undefined,
+          college_block: collegeBlock.trim() || undefined,
+          garden_area: gardenArea.trim() || undefined,
+        });
+        subId = created.data.id;
+        setCreatedDraftId(subId);
+      }
+      for (let i = 0; i < files.length; i += 1) {
+        const f = files[i];
+        if (!f) continue;
+        setProgressMsg(`Uploading photo ${i + 1} of ${files.length}…`);
         await uploadStudentImage(accessToken, subId, f, "WHOLE_PLANT");
       }
       if (submitNow) {
+        setProgressMsg("Submitting for verification…");
         await submitStudentPlant(accessToken, subId);
       }
       router.push("/student/my-plants");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save plant record.");
+      setProgressMsg(null);
     } finally {
       setBusy(false);
     }
@@ -80,6 +93,11 @@ export default function StudentAddPlantPage() {
       {error && (
         <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
           {error}
+        </div>
+      )}
+      {progressMsg && (
+        <div className="mt-4 rounded-xl border border-emeraldBrand/30 bg-emeraldBrand/10 p-3 text-xs text-emeraldBrand dark:text-emeraldBrand-dark">
+          {progressMsg}
         </div>
       )}
 

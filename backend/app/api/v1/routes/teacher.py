@@ -21,6 +21,7 @@ from app.core.logging import request_id_ctx
 from app.core.redis import invalidate_public_catalog_cache, rate_limit
 from app.core.responses import APIResponse, PaginatedResponse, build_pagination
 from app.core.security import AuthenticatedUser, require_roles
+from app.core.storage import BUCKET_PLANT_IMAGES, get_storage_service
 from app.core.supabase import get_supabase_admin
 from app.models.schemas import NotificationItem, PlantCategory
 
@@ -614,6 +615,85 @@ async def save_verification_checklist(
     return APIResponse(data={"submission_id": plant_id, "items": saved})
 
 
+def _promote_submission_images_to_public(
+    client: Any,
+    *,
+    submission_id: str,
+    public_plant_id: str,
+    common_name: str,
+) -> int:
+    """Copy approved submission photos from private plant-drafts to public plant-images."""
+    try:
+        sub_imgs = (
+            client.table("submission_images")
+            .select("*")
+            .eq("submission_id", submission_id)
+            .order("sort_order")
+            .order("created_at")
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        logger.warning("Could not query submission_images for %s: %s", submission_id, exc)
+        return 0
+    if not sub_imgs:
+        return 0
+
+    try:
+        storage = get_storage_service()
+    except Exception as exc:
+        logger.warning("Storage unavailable during image promotion: %s", exc)
+        return 0
+
+    existing_rows = (
+        client.table("plant_images")
+        .select("id, is_primary, storage_path")
+        .eq("plant_id", public_plant_id)
+        .execute()
+        .data
+        or []
+    )
+    has_primary = any(bool(r.get("is_primary")) for r in existing_rows)
+    existing_paths = {str(r.get("storage_path") or "") for r in existing_rows}
+    promoted = 0
+
+    for idx, img in enumerate(sub_imgs):
+        src_bucket = str(img.get("storage_bucket") or "")
+        src_path = str(img.get("storage_path") or "")
+        if not src_bucket or not src_path:
+            continue
+        filename = src_path.rsplit("/", 1)[-1]
+        dest_path = f"approved/{public_plant_id}/{filename}"
+        if dest_path in existing_paths:
+            continue
+        mime = str(img.get("mime_type") or "image/jpeg")
+        try:
+            content = storage.download_bytes(src_bucket, src_path)
+            storage.upload_bytes(BUCKET_PLANT_IMAGES, dest_path, content, mime, upsert=True)
+            is_primary = (not has_primary) and (idx == 0 or promoted == 0)
+            client.table("plant_images").insert(
+                {
+                    "plant_id": public_plant_id,
+                    "storage_bucket": BUCKET_PLANT_IMAGES,
+                    "storage_path": dest_path,
+                    "mime_type": mime,
+                    "file_size_bytes": int(img.get("file_size_bytes") or len(content)),
+                    "alt_text": f"{common_name} photograph"[:280],
+                    "caption": img.get("caption"),
+                    "is_primary": is_primary,
+                    "sort_order": int(img.get("sort_order", idx)),
+                    "uploaded_by": img.get("uploaded_by"),
+                }
+            ).execute()
+            if is_primary:
+                has_primary = True
+            promoted += 1
+        except Exception as exc:
+            logger.warning("Failed to promote image %s/%s: %s", src_bucket, src_path, exc)
+    return promoted
+
+
 @router.post(
     "/submissions/{plant_id}/approve",
     response_model=APIResponse[dict[str, Any]],
@@ -695,6 +775,14 @@ async def approve_submission(
         created_plants = client.table("plants").insert(plant_fields).execute().data or []
         if created_plants:
             public_plant_id = created_plants[0]["id"]
+
+    if public_plant_id:
+        _promote_submission_images_to_public(
+            client,
+            submission_id=plant_id,
+            public_plant_id=str(public_plant_id),
+            common_name=common_name,
+        )
 
     # Update submission status with incremented lock_version
     updated_res = (

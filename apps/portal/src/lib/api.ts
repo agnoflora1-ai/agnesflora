@@ -153,7 +153,18 @@ export async function uploadStudentImage(
     body: form,
   });
   if (!resp.ok) {
-    throw new PortalAPIError(resp.status, "UPLOAD_FAILED", `Image upload failed (${resp.status})`);
+    let code = "UPLOAD_FAILED";
+    let msg = `Image upload failed (${resp.status})`;
+    try {
+      const errJson = (await resp.json()) as APIErrorResponse;
+      if (errJson?.error) {
+        code = errJson.error.code || code;
+        msg = errJson.error.message || msg;
+      }
+    } catch {
+      // keep default
+    }
+    throw new PortalAPIError(resp.status, code, msg);
   }
   return resp.json();
 }

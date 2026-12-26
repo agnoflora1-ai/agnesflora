@@ -816,6 +816,8 @@ async def upload_student_plant_image(
         )
 
     declared_mime = (file.content_type or "").lower().strip()
+    if declared_mime == "image/jpg":
+        declared_mime = "image/jpeg"
     if declared_mime not in ALLOWED_IMAGE_TYPES:
         raise AppError(
             code="INVALID_IMAGE_TYPE",
@@ -848,7 +850,21 @@ async def upload_student_plant_image(
     ext = ALLOWED_IMAGE_TYPES[actual_mime]
     storage_path = f"plants/{user.user_id}/{plant_id}/{uuid.uuid4().hex}.{ext}"
     storage = get_storage_service()
-    storage.upload_bytes(BUCKET_PLANT_DRAFTS, storage_path, content, actual_mime)
+    try:
+        storage.upload_bytes(BUCKET_PLANT_DRAFTS, storage_path, content, actual_mime)
+    except Exception as exc:
+        logger.exception(
+            "Supabase Storage upload failed for %s/%s",
+            BUCKET_PLANT_DRAFTS,
+            storage_path,
+        )
+        raise AppError(
+            code="STORAGE_UPLOAD_FAILED",
+            message=(
+                f"Supabase Storage upload to '{BUCKET_PLANT_DRAFTS}' failed: {exc}"
+            )[:320],
+            status_code=status.HTTP_502_BAD_GATEWAY,
+        ) from exc
 
     try:
         inserted = (
