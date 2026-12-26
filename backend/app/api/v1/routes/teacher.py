@@ -616,6 +616,112 @@ async def save_verification_checklist(
     return APIResponse(data={"submission_id": plant_id, "items": saved})
 
 
+def _resolve_or_create_taxonomy(
+    client: Any,
+    payload: dict[str, Any],
+    scientific_name: str,
+) -> str | None:
+    """Find or create a plant_taxonomy row when family, genus, or species are supplied."""
+    family = str(payload.get("family") or "").strip()
+    genus = str(payload.get("genus") or "").strip()
+    species = str(payload.get("species") or "").strip()
+    if not (family or genus or species):
+        return None
+    sci_parts = scientific_name.strip().split()
+    eff_genus = genus if len(genus) >= 2 else (sci_parts[0] if sci_parts else "")
+    eff_species = (
+        species
+        if len(species) >= 2
+        else (sci_parts[1] if len(sci_parts) >= 2 else "sp.")
+    )
+    eff_family = family if len(family) >= 2 else "Unclassified"
+    if len(eff_genus) < 2 or len(eff_species) < 2:
+        return None
+    canonical_sci = scientific_name.strip()[:220] or f"{eff_genus} {eff_species}"
+    try:
+        existing = (
+            client.table("plant_taxonomy")
+            .select("id")
+            .eq("scientific_name", canonical_sci)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if existing:
+            return str(existing[0]["id"])
+        created = (
+            client.table("plant_taxonomy")
+            .insert(
+                {
+                    "family": eff_family[:120],
+                    "genus": eff_genus[:120],
+                    "species": eff_species[:120],
+                    "scientific_name": canonical_sci,
+                }
+            )
+            .execute()
+            .data
+            or []
+        )
+        if created:
+            return str(created[0]["id"])
+    except Exception as exc:
+        logger.warning("Could not resolve/create taxonomy for %s: %s", canonical_sci, exc)
+    return None
+
+
+def _resolve_or_create_location(
+    client: Any,
+    payload: dict[str, Any],
+) -> str | None:
+    """Find or create a public plant_locations row from garden_area / college_block."""
+    garden_area = str(payload.get("garden_area") or "").strip()
+    college_block = str(payload.get("college_block") or "").strip()
+    if not (garden_area or college_block):
+        return None
+    zone_name = (garden_area or college_block)[:160]
+    if len(zone_name) < 2:
+        return None
+    code_src = f"{college_block}-{garden_area}" if (college_block and garden_area) else zone_name
+    zone_code = re.sub(r"[^A-Z0-9]+", "_", code_src.upper()).strip("_")[:32]
+    if len(zone_code) < 2:
+        zone_code = "CAMPUS_ZONE"
+    try:
+        existing = (
+            client.table("plant_locations")
+            .select("id")
+            .eq("zone_code", zone_code)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if existing:
+            return str(existing[0]["id"])
+        loc_desc = str(payload.get("location_description") or "").strip() or None
+        created = (
+            client.table("plant_locations")
+            .insert(
+                {
+                    "zone_code": zone_code,
+                    "zone_name": zone_name,
+                    "building_or_block": college_block[:160] if college_block else None,
+                    "description": loc_desc,
+                    "is_public": True,
+                }
+            )
+            .execute()
+            .data
+            or []
+        )
+        if created:
+            return str(created[0]["id"])
+    except Exception as exc:
+        logger.warning("Could not resolve/create location %s: %s", zone_code, exc)
+    return None
+
+
 def _promote_submission_images_to_public(
     client: Any,
     *,
@@ -740,6 +846,57 @@ async def sync_approved_submission_images(
         raw_p = sub.get("payload")
         payload_d: dict[str, Any] = raw_p if isinstance(raw_p, dict) else {}
         common_name = str(payload_d.get("common_name") or "Campus Plant")
+        sci_name = str(payload_d.get("scientific_name") or "Unknown species")
+
+        # Also backfill taxonomy_id, location_id, and botanical fields on older approved rows
+        try:
+            existing_plants = (
+                client.table("plants")
+                .select(
+                    "id, taxonomy_id, location_id, local_name, description, habitat, "
+                    "medicinal_uses, conservation_status, is_native"
+                )
+                .eq("id", str(pub_id))
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if existing_plants:
+                ep = existing_plants[0]
+                patch: dict[str, Any] = {}
+                if not ep.get("taxonomy_id"):
+                    tid = _resolve_or_create_taxonomy(client, payload_d, sci_name)
+                    if tid:
+                        patch["taxonomy_id"] = tid
+                if not ep.get("location_id"):
+                    lid = _resolve_or_create_location(client, payload_d)
+                    if lid:
+                        patch["location_id"] = lid
+                for p_col, s_key in (
+                    ("local_name", "kannada_name"),
+                    ("description", "general_description"),
+                    ("habitat", "habitat"),
+                    ("medicinal_uses", "medicinal_uses"),
+                ):
+                    if not ep.get(p_col) and payload_d.get(s_key):
+                        patch[p_col] = payload_d.get(s_key)
+                if (
+                    ep.get("conservation_status") in (None, "UNKNOWN")
+                    and payload_d.get("conservation_status")
+                    and payload_d.get("conservation_status") != "UNKNOWN"
+                ):
+                    patch["conservation_status"] = payload_d.get("conservation_status")
+                if ep.get("is_native") is None and payload_d.get("origin_type") in (
+                    "NATIVE",
+                    "EXOTIC",
+                ):
+                    patch["is_native"] = payload_d.get("origin_type") == "NATIVE"
+                if patch:
+                    client.table("plants").update(patch).eq("id", str(pub_id)).execute()
+        except Exception as exc:
+            logger.warning("Metadata backfill warning for plant %s: %s", pub_id, exc)
+
         promoted, skipped, failed = _promote_submission_images_to_public(
             client,
             submission_id=str(sub["id"]),
@@ -808,6 +965,8 @@ async def approve_submission(
     public_plant_id = row.get("plant_id")
     origin_type = payload.get("origin_type")
     is_native = True if origin_type == "NATIVE" else False if origin_type == "EXOTIC" else None
+    taxonomy_id = _resolve_or_create_taxonomy(client, payload, scientific_name)
+    location_id = _resolve_or_create_location(client, payload)
     plant_fields: dict[str, Any] = {
         "common_name": common_name,
         "scientific_name": scientific_name,
@@ -829,6 +988,10 @@ async def approve_submission(
         "approved_by": user.user_id,
         "approved_at": now_iso,
     }
+    if taxonomy_id:
+        plant_fields["taxonomy_id"] = taxonomy_id
+    if location_id:
+        plant_fields["location_id"] = location_id
     if public_plant_id:
         client.table("plants").update(plant_fields).eq("id", public_plant_id).execute()
     else:

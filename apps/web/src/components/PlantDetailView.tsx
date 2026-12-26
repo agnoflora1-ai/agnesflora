@@ -378,19 +378,37 @@ export function PlantDetailView({
                 {CONSERVATION_STATUS_LABELS[plant.conservation_status]}
               </dd>
             </div>
+            {plant.is_native !== null && plant.is_native !== undefined && (
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  Origin
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
+                  {plant.is_native ? "Native" : "Exotic"}
+                </dd>
+              </div>
+            )}
             {plant.location && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
                   Campus Location
                 </dt>
-                <dd className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-                  <MapPin className="h-3.5 w-3.5 text-emeraldBrand dark:text-emeraldBrand-dark" />
-                  <Link
-                    href={`/explore?location_code=${encodeURIComponent(plant.location.zone_code)}`}
-                    className="hover:underline"
-                  >
-                    {plant.location.zone_name}
-                  </Link>
+                <dd className="mt-1 flex flex-col gap-0.5 text-sm font-semibold text-[var(--text-primary)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-emeraldBrand dark:text-emeraldBrand-dark" />
+                    <Link
+                      href={`/explore?location_code=${encodeURIComponent(plant.location.zone_code)}`}
+                      className="hover:underline"
+                    >
+                      {plant.location.zone_name}
+                    </Link>
+                  </span>
+                  {plant.location.building_or_block &&
+                    plant.location.building_or_block !== plant.location.zone_name && (
+                      <span className="pl-5 text-xs font-normal text-[var(--text-secondary)]">
+                        Block: {plant.location.building_or_block}
+                      </span>
+                    )}
                 </dd>
               </div>
             )}
