@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import UTC, datetime
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -320,14 +320,33 @@ def _compute_categories_overview(
     ]
 
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _today_ist() -> datetime:
+    return datetime.now(_IST)
+
+
+def _seconds_until_ist_midnight(max_ttl: int) -> int:
+    now_ist = _today_ist()
+    tomorrow = (now_ist + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    remaining = max(1, int((tomorrow - now_ist).total_seconds()))
+    return min(remaining, max_ttl)
+
+
 def _pick_plant_of_the_day(
     rows: list[dict[str, Any]], supabase_url: str | None
 ) -> PublicPlantSummary | None:
     if not rows:
         return None
-    today = datetime.now(UTC).date()
-    day_index = today.toordinal() % len(rows)
-    return _map_summary_row(rows[day_index], supabase_url)
+    # Sort deterministically by stable plant ID so every midnight IST advances to the next plant
+    ordered = sorted(
+        rows,
+        key=lambda r: str(r.get("id") or r.get("accession_code") or ""),
+    )
+    today_ist = _today_ist().date()
+    day_index = today_ist.toordinal() % len(ordered)
+    return _map_summary_row(ordered[day_index], supabase_url)
 
 
 def _fetch_campus_zones(rows: list[dict[str, Any]]) -> list[CampusZoneOverview]:
@@ -616,7 +635,7 @@ async def get_featured_plants(
 async def get_plant_of_the_day() -> APIResponse[PublicPlantSummary | None]:
     settings = get_settings()
     cache = get_cache_service()
-    today_key = datetime.now(UTC).date().isoformat()
+    today_key = _today_ist().date().isoformat()
     cached = cache.get_json("plants:daily", today_key)
     if cached is not None:
         return APIResponse(
@@ -631,7 +650,7 @@ async def get_plant_of_the_day() -> APIResponse[PublicPlantSummary | None]:
             "plants:daily",
             today_key,
             chosen.model_dump(mode="json"),
-            ttl_seconds=settings.cache_featured_ttl_seconds,
+            ttl_seconds=_seconds_until_ist_midnight(settings.cache_featured_ttl_seconds),
         )
     return APIResponse(data=chosen, meta=ResponseMeta(cached=False))
 
@@ -672,7 +691,8 @@ async def get_campus_locations() -> APIResponse[list[CampusZoneOverview]]:
 async def get_homepage_data() -> APIResponse[HomepagePayload]:
     settings = get_settings()
     cache = get_cache_service()
-    cached = cache.get_json("plants:homepage", "v1")
+    homepage_key = f"v2:{_today_ist().date().isoformat()}"
+    cached = cache.get_json("plants:homepage", homepage_key)
     if cached is not None:
         return APIResponse(
             data=HomepagePayload.model_validate(cached),
@@ -695,9 +715,9 @@ async def get_homepage_data() -> APIResponse[HomepagePayload]:
     )
     cache.set_json(
         "plants:homepage",
-        "v1",
+        homepage_key,
         payload.model_dump(mode="json"),
-        ttl_seconds=settings.cache_homepage_ttl_seconds,
+        ttl_seconds=_seconds_until_ist_midnight(settings.cache_homepage_ttl_seconds),
     )
     return APIResponse(data=payload, meta=ResponseMeta(cached=False))
 
