@@ -6,7 +6,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   Switch,
   Text,
@@ -32,6 +31,7 @@ import {
   type BulkExportLayoutInput,
 } from "@/lib/api";
 import { useAppTheme } from "@/theme/ThemeContext";
+import { saveExportedFileToDevice } from "@/lib/saveFile";
 import { BotanicalCard } from "@/components/BotanicalCard";
 import { AnimatedButton } from "@/components/AnimatedButton";
 import { EmptyState } from "@/components/UIElements";
@@ -152,11 +152,8 @@ export function QRAnalyticsView({ allowBulkExport = false }: { allowBulkExport?:
         include_college_branding: includeBranding,
         layout: buildLayoutInput(),
       });
-      await Share.share({
-        title: `AgnesFlora Bulk QR Export (${exportFormat})`,
-        url: res.uri,
-        message: `Exported ${res.filename}`,
-      });
+      const mime = exportFormat === "PDF_A4" ? "application/pdf" : "application/zip";
+      await saveExportedFileToDevice(res.uri, res.filename, mime);
     } catch (err) {
       Alert.alert("Export Error", err instanceof Error ? err.message : "Could not run export.");
     } finally {
@@ -229,11 +226,11 @@ export function QRAnalyticsView({ allowBulkExport = false }: { allowBulkExport?:
     setCsvBusy(true);
     try {
       const dl = await downloadQRScanHistoryCSV(session.access_token);
-      await Share.share({
-        title: "AgnesFlora QR Scan Analytics CSV",
-        url: dl.uri,
-        message: `AgnesFlora QR scan history CSV exported: ${dl.uri}`,
-      });
+      await saveExportedFileToDevice(
+        dl.uri,
+        `agnesflora_qr_scan_history_${Date.now()}.csv`,
+        "text/csv"
+      );
     } catch (err) {
       Alert.alert("CSV Export Failed", err instanceof Error ? err.message : "Try again.");
     } finally {

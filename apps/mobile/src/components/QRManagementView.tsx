@@ -24,6 +24,7 @@ import {
   restorePlantQR,
 } from "@/lib/api";
 import { useAppTheme } from "@/theme/ThemeContext";
+import { saveExportedFileToDevice } from "@/lib/saveFile";
 import { BotanicalCard } from "@/components/BotanicalCard";
 import { AnimatedButton } from "@/components/AnimatedButton";
 
@@ -101,13 +102,9 @@ export function QRManagementView({ plantId }: { plantId: string }) {
     setBusy(true);
     try {
       const dl = await downloadPlantQRFile(session.access_token, plantId, format);
-      await Share.share({
-        title: `AgnesFlora QR (${format.toUpperCase()})`,
-        url: dl.uri,
-        message: record?.permanent_url
-          ? `AgnesFlora QR (${record.code}): ${record.permanent_url}`
-          : `AgnesFlora QR file saved: ${dl.uri}`,
-      });
+      const codePart = record?.code || record?.permanent_code || plantId;
+      const mime = format === "png" ? "image/png" : "image/svg+xml";
+      await saveExportedFileToDevice(dl.uri, `agnesflora_${codePart}.${format}`, mime);
     } catch (err) {
       Alert.alert("Download Failed", err instanceof Error ? err.message : "Try again.");
     } finally {
@@ -126,11 +123,12 @@ export function QRManagementView({ plantId }: { plantId: string }) {
         include_description: includeDescription,
         include_college_branding: includeBranding,
       });
-      await Share.share({
-        title: `AgnesFlora ${template} Label PDF`,
-        url: dl.uri,
-        message: `Printable label PDF saved to: ${dl.uri}`,
-      });
+      const codePart = record?.code || record?.permanent_code || plantId;
+      await saveExportedFileToDevice(
+        dl.uri,
+        `agnesflora_${codePart}_${template.toLowerCase()}.pdf`,
+        "application/pdf"
+      );
     } catch (err) {
       Alert.alert("PDF Error", err instanceof Error ? err.message : "Could not generate label PDF.");
     } finally {
