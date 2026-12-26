@@ -129,19 +129,48 @@ class CacheService:
         if self._client is None:
             return {
                 "status": "unconfigured",
+                "write_ok": False,
                 "detail": "Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN.",
             }
         try:
             start = time.perf_counter()
             pong = self._client.ping()
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            if not pong:
+                return {"status": "error", "write_ok": False, "latency_ms": latency_ms}
+            # Verify actual write/read capability (catches read-only tokens & quota limits)
+            probe_key = self._key("health", "probe")
+            try:
+                self._client.set(probe_key, "ok", ex=30)
+                val = self._client.get(probe_key)
+                self._client.delete(probe_key)
+                if val != "ok":
+                    return {
+                        "status": "error",
+                        "write_ok": False,
+                        "latency_ms": latency_ms,
+                        "detail": "Redis PING succeeded but probe read-back did not match.",
+                    }
+            except Exception as write_exc:
+                logger.warning("Redis write probe failed: %s", write_exc)
+                return {
+                    "status": "error",
+                    "write_ok": False,
+                    "latency_ms": latency_ms,
+                    "detail": (
+                        f"PING ok, but SET/GET failed: {write_exc}. "
+                        "Check that Render uses UPSTASH_REDIS_REST_TOKEN (read-write), "
+                        "not the read-only token, and quota is not exceeded."
+                    ),
+                }
             return {
-                "status": "connected" if pong else "error",
+                "status": "connected",
+                "write_ok": True,
                 "latency_ms": latency_ms,
             }
         except Exception as exc:
             logger.warning("Redis ping failed: %s", exc)
-            return {"status": "error", "detail": str(exc)}
+            return {"status": "error", "write_ok": False, "detail": str(exc)}
 
 
 def get_cache_service() -> CacheService:
@@ -165,6 +194,10 @@ PUBLIC_CACHE_NAMESPACES: tuple[str, ...] = (
     "plants:daily",
     "plants:locations",
     "public:families",
+    "public:collections",
+    "public:glossary",
+    "public:map",
+    "public:system-status",
     "qr:resolve",
 )
 

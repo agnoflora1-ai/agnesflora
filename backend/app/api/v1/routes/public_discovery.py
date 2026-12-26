@@ -446,9 +446,14 @@ async def list_public_families() -> APIResponse[list[dict[str, Any]]]:
     dependencies=[Depends(rate_limit("public"))],
 )
 async def get_public_family_detail(slug: str) -> APIResponse[dict[str, Any]]:
+    cache = get_cache_service()
+    target = slug.strip().lower()
+    cached = cache.get_json("public:families", f"detail:{target}")
+    if isinstance(cached, dict):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+
     settings = get_settings()
     rows = _fetch_all_approved_public_rows()
-    target = slug.strip().lower()
     matched: list[dict[str, Any]] = []
     for r in rows:
         raw_t = r.get("taxonomy")
@@ -465,17 +470,17 @@ async def get_public_family_detail(slug: str) -> APIResponse[dict[str, Any]]:
             if isinstance(r.get("taxonomy"), dict) and r["taxonomy"].get("genus")
         }
     )
-    return APIResponse(
-        data={
-            "slug": target,
-            "family": family_name,
-            "genera": genera,
-            "plant_count": len(matched),
-            "plants": [
-                _map_summary_row(r, settings.supabase_url).model_dump(mode="json") for r in matched
-            ],
-        }
-    )
+    payload = {
+        "slug": target,
+        "family": family_name,
+        "genera": genera,
+        "plant_count": len(matched),
+        "plants": [
+            _map_summary_row(r, settings.supabase_url).model_dump(mode="json") for r in matched
+        ],
+    }
+    cache.set_json("public:families", f"detail:{target}", payload, ttl_seconds=600)
+    return APIResponse(data=payload, meta=ResponseMeta(cached=False))
 
 
 @router.get(
@@ -485,6 +490,11 @@ async def get_public_family_detail(slug: str) -> APIResponse[dict[str, Any]]:
     dependencies=[Depends(rate_limit("public"))],
 )
 async def list_public_collections() -> APIResponse[list[dict[str, Any]]]:
+    cache = get_cache_service()
+    cached = cache.get_json("public:collections", "all")
+    if isinstance(cached, list):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+
     rows = _fetch_all_approved_public_rows()
     out = [
         {
@@ -495,7 +505,8 @@ async def list_public_collections() -> APIResponse[list[dict[str, Any]]]:
         }
         for col in _COLLECTIONS
     ]
-    return APIResponse(data=out)
+    cache.set_json("public:collections", "all", out, ttl_seconds=600)
+    return APIResponse(data=out, meta=ResponseMeta(cached=False))
 
 
 @router.get(
@@ -508,17 +519,22 @@ async def get_public_collection_detail(slug: str) -> APIResponse[dict[str, Any]]
     meta = next((c for c in _COLLECTIONS if c["slug"] == slug), None)
     if not meta:
         raise NotFoundError(f"Collection '{slug}' not found.", code="COLLECTION_NOT_FOUND")
+    cache = get_cache_service()
+    cached = cache.get_json("public:collections", f"detail:{slug}")
+    if isinstance(cached, dict):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+
     settings = get_settings()
     matched = _filter_collection_rows(slug, _fetch_all_approved_public_rows())
-    return APIResponse(
-        data={
-            **meta,
-            "plant_count": len(matched),
-            "plants": [
-                _map_summary_row(r, settings.supabase_url).model_dump(mode="json") for r in matched
-            ],
-        }
-    )
+    payload = {
+        **meta,
+        "plant_count": len(matched),
+        "plants": [
+            _map_summary_row(r, settings.supabase_url).model_dump(mode="json") for r in matched
+        ],
+    }
+    cache.set_json("public:collections", f"detail:{slug}", payload, ttl_seconds=600)
+    return APIResponse(data=payload, meta=ResponseMeta(cached=False))
 
 
 @router.get(
@@ -566,11 +582,17 @@ async def list_public_glossary(
     dependencies=[Depends(rate_limit("public"))],
 )
 async def get_public_glossary_term(slug: str) -> APIResponse[dict[str, Any]]:
+    clean = slug.strip().lower()
+    cache = get_cache_service()
+    cached = cache.get_json("public:glossary", f"term:{clean}")
+    if isinstance(cached, dict):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+
     rows = (
         get_supabase_public()
         .table("botanical_glossary")
         .select("id, slug, term, definition, category, related_terms")
-        .eq("slug", slug.strip().lower())
+        .eq("slug", clean)
         .eq("is_active", True)
         .limit(1)
         .execute()
@@ -579,7 +601,8 @@ async def get_public_glossary_term(slug: str) -> APIResponse[dict[str, Any]]:
     )
     if not rows:
         raise NotFoundError(f"Glossary term '{slug}' not found.", code="GLOSSARY_NOT_FOUND")
-    return APIResponse(data=rows[0])
+    cache.set_json("public:glossary", f"term:{clean}", rows[0], ttl_seconds=600)
+    return APIResponse(data=rows[0], meta=ResponseMeta(cached=False))
 
 
 @router.get(
@@ -589,6 +612,11 @@ async def get_public_glossary_term(slug: str) -> APIResponse[dict[str, Any]]:
     dependencies=[Depends(rate_limit("public"))],
 )
 async def list_public_map_plants() -> APIResponse[list[dict[str, Any]]]:
+    cache = get_cache_service()
+    cached = cache.get_json("public:map", "plants")
+    if isinstance(cached, list):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+
     settings = get_settings()
     rows = (
         get_supabase_public()
@@ -638,4 +666,5 @@ async def list_public_map_plants() -> APIResponse[list[dict[str, Any]]]:
                 "thumbnail_url": thumb,
             }
         )
-    return APIResponse(data=out)
+    cache.set_json("public:map", "plants", out, ttl_seconds=300)
+    return APIResponse(data=out, meta=ResponseMeta(cached=False))

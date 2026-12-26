@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFoundError
 from app.core.logging import request_id_ctx
-from app.core.responses import APIResponse
+from app.core.redis import get_cache_service
+from app.core.responses import APIResponse, ResponseMeta
 from app.core.security import AuthenticatedUser, require_roles
 from app.core.storage import BUCKET_APK_RELEASES, get_storage_service
 from app.core.supabase import get_supabase_admin
@@ -151,6 +152,11 @@ def _user_in_rollout(user_id: str, release_id: str, percentage: int) -> bool:
     summary="Public maintenance status banner (non-sensitive)",
 )
 async def get_public_system_status() -> APIResponse[dict[str, Any]]:
+    cache = get_cache_service()
+    cached = cache.get_json("public:system-status", "v1")
+    if isinstance(cached, dict):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+
     settings = get_settings()
     data: dict[str, Any] = {
         "api_version": settings.app_version,
@@ -201,7 +207,8 @@ async def get_public_system_status() -> APIResponse[dict[str, Any]]:
                 data["expected_completion_at"] = (
                     win["scheduled_end_at"] or row.get("expected_completion_at")
                 )
-    return APIResponse(data=data)
+    cache.set_json("public:system-status", "v1", data, ttl_seconds=60)
+    return APIResponse(data=data, meta=ResponseMeta(cached=False))
 
 
 @router.get(
@@ -317,6 +324,7 @@ async def admin_update_maintenance(
         target_id="1",
         metadata=updates,
     )
+    get_cache_service().invalidate_namespace("public:system-status")
     return APIResponse(data=row)
 
 

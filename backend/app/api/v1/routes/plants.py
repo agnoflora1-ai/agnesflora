@@ -428,7 +428,13 @@ async def get_public_site_config() -> APIResponse[dict[str, Any]]:
     summary="List canonical botanical plant categories",
 )
 async def list_categories() -> APIResponse[list[str]]:
-    return APIResponse(data=list(PLANT_CATEGORIES))
+    cache = get_cache_service()
+    cached = cache.get_json("plants:categories", "list")
+    if isinstance(cached, list):
+        return APIResponse(data=cached, meta=ResponseMeta(cached=True))
+    items = list(PLANT_CATEGORIES)
+    cache.set_json("plants:categories", "list", items, ttl_seconds=600)
+    return APIResponse(data=items, meta=ResponseMeta(cached=False))
 
 
 @router.get(
