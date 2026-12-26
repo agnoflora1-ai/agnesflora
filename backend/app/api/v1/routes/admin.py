@@ -31,6 +31,7 @@ class CreateUserRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=160)
     role: Literal["STUDENT", "TEACHER"]
+    initial_password: str | None = Field(default=None, min_length=8, max_length=128)
     department_code: str | None = Field(default=None, max_length=32)
     register_number: str | None = Field(default=None, max_length=40)
     academic_year: str | None = Field(default=None, max_length=40)
@@ -422,13 +423,38 @@ async def create_user(
     if not role_rows:
         raise AppError("ROLE_NOT_FOUND", f"Role {body.role} missing in DB.", status_code=500)
 
-    # Invite user securely via Supabase Auth Admin API (no plaintext password handled or stored)
-    auth_res = client.auth.admin.invite_user_by_email(
-        str(body.email), options={"data": {"full_name": body.full_name}}
-    )
+    # Provision securely via Supabase Auth Admin API (password is never stored in DB or logs)
+    provisioning_mode = "password" if body.initial_password else "invite"
+    try:
+        if body.initial_password:
+            auth_res = client.auth.admin.create_user(
+                {
+                    "email": str(body.email),
+                    "password": body.initial_password,
+                    "email_confirm": True,
+                    "user_metadata": {"full_name": body.full_name},
+                }
+            )
+        else:
+            auth_res = client.auth.admin.invite_user_by_email(
+                str(body.email), options={"data": {"full_name": body.full_name}}
+            )
+    except Exception as exc:
+        logger.warning(
+            "Auth provisioning failed (%s) for %s: %s",
+            provisioning_mode,
+            body.email,
+            exc,
+        )
+        raise AppError(
+            code="AUTH_PROVISION_FAILED",
+            message=f"Could not provision user account ({provisioning_mode}): {exc}"[:300],
+            status_code=502,
+        ) from exc
+
     auth_user = getattr(auth_res, "user", None)
     if not auth_user or not getattr(auth_user, "id", None):
-        raise AppError("AUTH_PROVISION_FAILED", "Could not invite user.", status_code=502)
+        raise AppError("AUTH_PROVISION_FAILED", "Could not provision user.", status_code=502)
 
     uid = str(auth_user.id)
     profile_updates = {
@@ -459,9 +485,15 @@ async def create_user(
         action="admin.user.created",
         entity_type="profile",
         entity_id=uid,
-        changes={"role": body.role, "department": body.department_code},
+        changes={
+            "role": body.role,
+            "department": body.department_code,
+            "provisioning_mode": provisioning_mode,
+        },
     )
-    return APIResponse(data=_public_user_fields(updated[0]))
+    out = _public_user_fields(updated[0])
+    out["provisioning_mode"] = provisioning_mode
+    return APIResponse(data=out)
 
 
 @router.get("/users/{user_id}", response_model=APIResponse[dict[str, Any]])

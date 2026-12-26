@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
+  KeyRound,
   Leaf,
   LogOut,
   Menu,
@@ -38,6 +39,7 @@ const ROLE_NAV: Record<AppRole, NavItem[]> = {
     { href: "/student/add-plant", label: "Add Plant", icon: PlusCircle },
     { href: "/student/my-plants", label: "My Plants", icon: ClipboardCheck },
     { href: "/notifications", label: "Notifications", icon: Bell },
+    { href: "/change-password", label: "Change Password", icon: KeyRound },
   ],
   TEACHER: [
     { href: "/teacher", label: "Dashboard", icon: Leaf },
@@ -45,6 +47,7 @@ const ROLE_NAV: Record<AppRole, NavItem[]> = {
     { href: "/teacher/collection", label: "Plant Collection", icon: ClipboardCheck },
     { href: "/teacher/qr", label: "QR & Bulk Labels", icon: QrCode },
     { href: "/notifications", label: "Notifications", icon: Bell },
+    { href: "/change-password", label: "Change Password", icon: KeyRound },
   ],
   SUPER_ADMIN: [
     { href: "/admin", label: "Overview", icon: ShieldCheck },
@@ -56,6 +59,7 @@ const ROLE_NAV: Record<AppRole, NavItem[]> = {
     { href: "/admin/intelligence", label: "AI & Quality", icon: Sparkles },
     { href: "/admin/operations", label: "System & APKs", icon: Settings },
     { href: "/notifications", label: "Notifications", icon: Bell },
+    { href: "/change-password", label: "Change Password", icon: KeyRound },
   ],
 };
 

@@ -260,7 +260,13 @@ export const fetchAdminUsers = (token: string, search = "") => {
 
 export const inviteAdminUser = (
   token: string,
-  body: { email: string; full_name: string; role: "STUDENT" | "TEACHER"; department_code?: string }
+  body: {
+    email: string;
+    full_name: string;
+    role: "STUDENT" | "TEACHER";
+    department_code?: string;
+    initial_password?: string;
+  }
 ) =>
   apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_USERS, {
     token,

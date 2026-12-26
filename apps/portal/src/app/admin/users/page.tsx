@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { UserPlus, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, RefreshCw, UserPlus, X } from "lucide-react";
 import type { AppRole } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
@@ -40,7 +40,31 @@ export default function AdminUsersPage() {
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<"STUDENT" | "TEACHER">("STUDENT");
   const [inviteDept, setInviteDept] = useState("");
+  const [invitePassword, setInvitePassword] = useState("");
+  const [showInvitePwd, setShowInvitePwd] = useState(false);
+  const [copiedPwd, setCopiedPwd] = useState(false);
   const [inviting, setInviting] = useState(false);
+
+  const generateStrongPassword = () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*";
+    const arr = new Uint32Array(12);
+    window.crypto.getRandomValues(arr);
+    const pwd = Array.from(arr, (v) => alphabet[v % alphabet.length]).join("");
+    setInvitePassword(pwd);
+    setShowInvitePwd(true);
+    setCopiedPwd(false);
+  };
+
+  const copyInvitePassword = async () => {
+    if (!invitePassword) return;
+    try {
+      await navigator.clipboard.writeText(invitePassword);
+      setCopiedPwd(true);
+      setTimeout(() => setCopiedPwd(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const load = useCallback(async () => {
     if (!accessToken) return;
@@ -66,19 +90,30 @@ export default function AdminUsersPage() {
     setInviting(true);
     setError(null);
     setNotice(null);
+    const pwd = invitePassword.trim();
+    if (pwd && pwd.length < 8) {
+      setError("Initial password must be at least 8 characters.");
+      setInviting(false);
+      return;
+    }
     try {
       await inviteAdminUser(accessToken, {
         email: inviteEmail.trim(),
         full_name: inviteName.trim(),
         role: inviteRole,
         department_code: inviteDept.trim() || undefined,
+        initial_password: pwd || undefined,
       });
       setNotice(
-        `Invitation issued for ${inviteEmail.trim()} (${inviteRole}). No plaintext password was generated.`
+        pwd
+          ? `Account created for ${inviteEmail.trim()} (${inviteRole}) with initial password. Share it securely — the user can change it anytime under Change Password.`
+          : `Email invitation sent to ${inviteEmail.trim()} (${inviteRole}).`
       );
       setInviteEmail("");
       setInviteName("");
       setInviteDept("");
+      setInvitePassword("");
+      setShowInvitePwd(false);
       setShowInvite(false);
       await load();
     } catch (err) {
@@ -325,35 +360,12 @@ export default function AdminUsersPage() {
               </button>
             </div>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Users activate their account securely via Supabase email invite. Passwords are never
-              created or stored in plaintext.
+              Enter or generate an initial password so the user can sign in right away, or leave it
+              blank to send a Supabase email invite. Passwords are hashed by Supabase Auth and never
+              stored in the database.
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-        {(["ALL", "STUDENT", "TEACHER", "SUPER_ADMIN", "INACTIVE"] as const).map((tab) => {
-          const cnt =
-            tab === "ALL"
-              ? users.length
-              : tab === "INACTIVE"
-                ? users.filter((u) => !u.is_active).length
-                : users.filter((u) => u.role_code === tab).length;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setRoleTab(tab)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
-                roleTab === tab
-                  ? "bg-forest text-ivory"
-                  : "border border-[var(--border)] bg-[var(--surface)]"
-              }`}
-            >
-              {tab.replace("_", " ")} ({cnt})
-            </button>
-          );
-        })}
-      </div>
 
-      <form onSubmit={(e) => void handleInvite(e)} className="mt-4 space-y-3">
+            <form onSubmit={(e) => void handleInvite(e)} className="mt-4 space-y-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold">Full Name</label>
                 <input
@@ -396,6 +408,52 @@ export default function AdminUsersPage() {
                   />
                 </div>
               </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-semibold">
+                    Initial Password <span className="font-normal text-[var(--text-muted)]">(optional, min 8)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={generateStrongPassword}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
+                  >
+                    <RefreshCw className="h-3 w-3" /> Generate
+                  </button>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      type={showInvitePwd ? "text" : "password"}
+                      value={invitePassword}
+                      onChange={(e) => setInvitePassword(e.target.value)}
+                      placeholder="Leave blank to email invite link"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] py-2 pl-3 pr-9 text-sm font-mono"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showInvitePwd ? "Hide password" : "Show password"}
+                      onClick={() => setShowInvitePwd((v) => !v)}
+                      className="absolute right-2.5 top-2.5 text-[var(--text-muted)]"
+                    >
+                      {showInvitePwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {invitePassword && (
+                    <button
+                      type="button"
+                      aria-label="Copy password"
+                      onClick={() => void copyInvitePassword()}
+                      className="rounded-xl border border-[var(--border)] px-3 text-xs font-semibold hover:bg-[var(--surface-elevated)]"
+                    >
+                      {copiedPwd ? <Check className="h-4 w-4 text-emeraldBrand" /> : <Copy className="h-4 w-4" />}
+                    </button>
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  Teachers &amp; students can change their password anytime under Change Password.
+                </p>
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -409,7 +467,13 @@ export default function AdminUsersPage() {
                   disabled={inviting}
                   className="rounded-full bg-forest px-5 py-2 text-xs font-semibold text-ivory disabled:opacity-50"
                 >
-                  {inviting ? "Sending Invite…" : "Send Invite"}
+                  {inviting
+                    ? invitePassword.trim()
+                      ? "Creating Account…"
+                      : "Sending Invite…"
+                    : invitePassword.trim()
+                      ? "Create Account"
+                      : "Send Invite"}
                 </button>
               </div>
             </form>
