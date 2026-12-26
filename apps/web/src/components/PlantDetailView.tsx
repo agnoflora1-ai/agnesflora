@@ -4,15 +4,19 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Bookmark,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Globe,
   Leaf,
   MapPin,
   Maximize2,
   Printer,
   QrCode,
+  Scale,
   Share2,
   X,
 } from "lucide-react";
@@ -24,6 +28,20 @@ import {
 } from "@agnesflora/constants";
 import type { PublicPlantDetail } from "@agnesflora/shared-types";
 import { PlantCard } from "@/components/PlantCard";
+import { SpeakButton } from "@/components/SpeakButton";
+import { LABEL_LANG_OPTIONS, PLANT_UI_LABELS } from "@/lib/labels";
+import {
+  getPreferredLang,
+  isFavorite,
+  isInCompare,
+  isVisited,
+  setPreferredLang,
+  subscribeNotebook,
+  toggleCompare,
+  toggleFavorite,
+  toggleVisited,
+  type LabelLang,
+} from "@/lib/notebook";
 
 function slugifyTaxonomy(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -41,9 +59,27 @@ export function PlantDetailView({
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [lang, setLang] = useState<LabelLang>("en");
+  const [saved, setSaved] = useState(false);
+  const [visited, setVisited] = useState(false);
+  const [compared, setCompared] = useState(false);
+  const [compareNotice, setCompareNotice] = useState<string | null>(null);
 
   const activeImage = images[selectedIdx] ?? null;
   const activeUrl = activeImage?.public_url ?? plant.primary_image_url ?? null;
+
+  useEffect(() => {
+    const sync = () => {
+      setLang(getPreferredLang());
+      setSaved(isFavorite(plant.id));
+      setVisited(isVisited(plant.id));
+      setCompared(isInCompare(plant.id));
+    };
+    sync();
+    return subscribeNotebook(sync);
+  }, [plant.id]);
+
+  const t = PLANT_UI_LABELS[lang];
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -62,6 +98,51 @@ export function PlantDetailView({
 
   const effectiveQr = qrBadgeCode ?? plant.qr_code ?? null;
   const permanentPath = effectiveQr ? `/p/${effectiveQr}` : `/plants/${plant.slug}`;
+
+  const notebookPayload = {
+    id: plant.id,
+    slug: plant.slug,
+    code: effectiveQr ?? plant.accession_code,
+    common_name: plant.common_name,
+    scientific_name: plant.scientific_name,
+    category: PLANT_CATEGORY_LABELS[plant.category],
+    primary_image_url: plant.primary_image_url ?? images[0]?.public_url ?? null,
+    location_name: plant.location?.zone_name ?? null,
+  };
+
+  const handleToggleFavorite = () => {
+    setSaved(toggleFavorite(notebookPayload));
+  };
+
+  const handleToggleVisited = () => {
+    setVisited(toggleVisited(notebookPayload));
+  };
+
+  const handleToggleCompare = () => {
+    const res = toggleCompare(notebookPayload);
+    if (res.full) {
+      setCompareNotice("Compare list is full (3 plants max). Open Compare to manage selections.");
+    } else {
+      setCompared(res.inCompare);
+      setCompareNotice(
+        res.inCompare ? "Added to comparison." : "Removed from comparison."
+      );
+    }
+    window.setTimeout(() => setCompareNotice(null), 3500);
+  };
+
+  const readAloudText = [
+    `${plant.common_name}.`,
+    `Scientific name: ${plant.scientific_name}.`,
+    plant.local_name ? `Regional name: ${plant.local_name}.` : "",
+    plant.habitat ? `Habitat: ${plant.habitat}.` : "",
+    plant.description ?? "",
+    plant.morphological_notes ? `Botanical characteristics: ${plant.morphological_notes}` : "",
+    plant.ecological_notes ? `Ecological importance: ${plant.ecological_notes}` : "",
+    plant.medicinal_uses ? `Documented uses: ${plant.medicinal_uses}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const handleCopyPermanent = async () => {
     const fullUrl =
@@ -318,18 +399,104 @@ export function PlantDetailView({
           <h1 className="mt-4 font-display text-4xl font-semibold leading-tight text-[var(--text-primary)] sm:text-6xl">
             {plant.common_name}
           </h1>
-          <p className="mt-1 font-display text-2xl italic text-emeraldBrand dark:text-emeraldBrand-dark">
-            {plant.scientific_name}
-            {plant.taxonomy?.author_citation ? (
-              <span className="not-italic text-base text-[var(--text-muted)]">
-                {" "}
-                {plant.taxonomy.author_citation}
-              </span>
-            ) : null}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <p className="font-display text-2xl italic text-emeraldBrand dark:text-emeraldBrand-dark">
+              {plant.scientific_name}
+              {plant.taxonomy?.author_citation ? (
+                <span className="not-italic text-base text-[var(--text-muted)]">
+                  {" "}
+                  {plant.taxonomy.author_citation}
+                </span>
+              ) : null}
+            </p>
+            <SpeakButton
+              compact
+              text={plant.scientific_name}
+              label={t.pronounce}
+              rate={0.8}
+              lang="en-US"
+              className="print:hidden"
+            />
+          </div>
           {plant.local_name && (
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              Regional / local name: <span className="font-medium">{plant.local_name}</span>
+              {t.localName}: <span className="font-medium">{plant.local_name}</span>
+            </p>
+          )}
+
+          {/* Language Switcher + Audio Read-Aloud + Field Notebook & Compare Actions */}
+          <div className="print:hidden mt-5 flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-glass)] p-1"
+              role="group"
+              aria-label="Campus label language"
+            >
+              <Globe className="ml-2 mr-0.5 h-3.5 w-3.5 text-emeraldBrand dark:text-emeraldBrand-dark" />
+              {LABEL_LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setPreferredLang(opt.code)}
+                  title={opt.label}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    lang === opt.code
+                      ? "bg-forest text-ivory dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {opt.native}
+                </button>
+              ))}
+            </div>
+
+            <SpeakButton text={readAloudText} label={t.readAloud} />
+
+            <button
+              type="button"
+              onClick={handleToggleFavorite}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                saved
+                  ? "border-emeraldBrand bg-emeraldBrand text-ivory dark:border-emeraldBrand-dark dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                  : "border-[var(--border)] bg-[var(--surface-glass)] text-[var(--text-primary)] hover:border-emeraldBrand/40"
+              }`}
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${saved ? "fill-current" : "text-emeraldBrand dark:text-emeraldBrand-dark"}`} />
+              {saved ? t.saved : t.save}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleVisited}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                visited
+                  ? "border-forest bg-forest text-ivory dark:border-emeraldBrand-dark dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                  : "border-[var(--border)] bg-[var(--surface-glass)] text-[var(--text-primary)] hover:border-emeraldBrand/40"
+              }`}
+            >
+              <CheckCircle2 className={`h-3.5 w-3.5 ${visited ? "" : "text-emeraldBrand dark:text-emeraldBrand-dark"}`} />
+              {visited ? t.visited : t.markVisited}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleCompare}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                compared
+                  ? "border-emeraldBrand bg-emeraldBrand/15 text-emeraldBrand dark:border-emeraldBrand-dark dark:text-emeraldBrand-dark"
+                  : "border-[var(--border)] bg-[var(--surface-glass)] text-[var(--text-primary)] hover:border-emeraldBrand/40"
+              }`}
+            >
+              <Scale className="h-3.5 w-3.5 text-emeraldBrand dark:text-emeraldBrand-dark" />
+              {compared ? t.inCompare : t.compare}
+            </button>
+          </div>
+
+          {compareNotice && (
+            <p className="print:hidden mt-2 text-xs text-emeraldBrand dark:text-emeraldBrand-dark">
+              {compareNotice}{" "}
+              <Link href="/compare" className="font-semibold underline">
+                Open Compare →
+              </Link>
             </p>
           )}
 
@@ -360,7 +527,7 @@ export function PlantDetailView({
               className="glass-panel mt-6 rounded-2xl p-4"
             >
               <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                Taxonomic Hierarchy
+                {t.taxonomy}
               </p>
               <ol className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
                 {taxonomyBreadcrumbs.map((step, i) => (
@@ -393,7 +560,7 @@ export function PlantDetailView({
           <dl className="glass-panel mt-5 grid gap-4 rounded-3xl p-6 sm:grid-cols-2">
             <div>
               <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                Conservation Status
+                {t.conservationStatus}
               </dt>
               <dd className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
                 {CONSERVATION_STATUS_LABELS[plant.conservation_status]}
@@ -402,17 +569,17 @@ export function PlantDetailView({
             {plant.is_native !== null && plant.is_native !== undefined && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  Origin
+                  {t.origin}
                 </dt>
                 <dd className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
-                  {plant.is_native ? "Native" : "Exotic"}
+                  {plant.is_native ? t.native : t.exotic}
                 </dd>
               </div>
             )}
             {plant.location && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  Campus Location
+                  {t.campusLocation}
                 </dt>
                 <dd className="mt-1 flex flex-col gap-0.5 text-sm font-semibold text-[var(--text-primary)]">
                   <span className="inline-flex items-center gap-1.5">
@@ -428,7 +595,7 @@ export function PlantDetailView({
                   {plant.location.building_or_block &&
                     plant.location.building_or_block !== plant.location.zone_name && (
                       <span className="pl-5 text-xs font-normal text-[var(--text-secondary)]">
-                        Block: {plant.location.building_or_block}
+                        {t.block}: {plant.location.building_or_block}
                       </span>
                     )}
                   {googleMapsUrl && (
@@ -438,7 +605,7 @@ export function PlantDetailView({
                       rel="noopener noreferrer"
                       className="pl-5 text-[11px] font-medium text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
                     >
-                      Open in Google Maps →
+                      {t.openGoogleMaps}
                     </a>
                   )}
                 </dd>
@@ -447,7 +614,7 @@ export function PlantDetailView({
             {plant.habitat && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  Habitat
+                  {t.habitat}
                 </dt>
                 <dd className="mt-1 text-sm text-[var(--text-primary)]">{plant.habitat}</dd>
               </div>
@@ -455,7 +622,7 @@ export function PlantDetailView({
             {plant.native_region && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  Native Region
+                  {t.nativeRegion}
                 </dt>
                 <dd className="mt-1 text-sm text-[var(--text-primary)]">{plant.native_region}</dd>
               </div>
@@ -463,7 +630,7 @@ export function PlantDetailView({
             {plant.blooming_season && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  Blooming Season
+                  {t.bloomingSeason}
                 </dt>
                 <dd className="mt-1 text-sm text-[var(--text-primary)]">{plant.blooming_season}</dd>
               </div>
@@ -471,7 +638,7 @@ export function PlantDetailView({
             {googleMapsUrl && mapLat !== null && mapLng !== null && (
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                  Verified Coordinates
+                  {t.coordinates}
                 </dt>
                 <dd className="mt-1 font-mono text-xs text-[var(--text-primary)]">
                   <Link
@@ -491,7 +658,7 @@ export function PlantDetailView({
             {plant.morphological_notes && (
               <section className="glass-panel rounded-2xl p-5">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Botanical Characteristics
+                  {t.botanicalCharacteristics}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                   {plant.morphological_notes}
@@ -501,7 +668,7 @@ export function PlantDetailView({
             {plant.distribution && (
               <section className="glass-panel rounded-2xl p-5">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Distribution
+                  {t.distribution}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                   {plant.distribution}
@@ -511,7 +678,7 @@ export function PlantDetailView({
             {plant.ecological_notes && (
               <section className="glass-panel rounded-2xl p-5">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Ecological Importance
+                  {t.ecologicalImportance}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                   {plant.ecological_notes}
@@ -521,7 +688,7 @@ export function PlantDetailView({
             {plant.medicinal_uses && (
               <section className="glass-panel rounded-2xl p-5">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
-                  Documented Uses
+                  {t.documentedUses}
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
                   {plant.medicinal_uses}
@@ -539,7 +706,7 @@ export function PlantDetailView({
       {plant.related_plants && plant.related_plants.length > 0 && (
         <section className="print:hidden mt-16 border-t border-[var(--border)] pt-12">
           <h2 className="font-display text-3xl font-semibold text-[var(--text-primary)]">
-            Related Campus Flora
+            {t.relatedFlora}
           </h2>
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {plant.related_plants.map((rel) => (

@@ -1,0 +1,19 @@
+{
+  "name": "AgnesFlora — Digital Botanical Garden",
+  "short_name": "AgnesFlora",
+  "description": "Explore approved campus plants, taxonomy, and permanent QR-linked botanical profiles at St. Agnes College (Autonomous), Mangaluru.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0D3B2E",
+  "background_color": "#F8F6F0",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

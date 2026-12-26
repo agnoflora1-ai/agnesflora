@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Leaf, Menu, Moon, Search, Sun, X } from "lucide-react";
+import { Bookmark, Leaf, Menu, Moon, Scale, Search, Sun, X } from "lucide-react";
 import { useTheme } from "./Providers";
+import { getCompareList, getFavorites, getVisited, subscribeNotebook } from "@/lib/notebook";
 
 const NAV_LINKS = [
   { href: "/", label: "Garden" },
@@ -20,6 +21,21 @@ export function Navbar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [compareCount, setCompareCount] = useState(0);
+  const [notebookCount, setNotebookCount] = useState(0);
+
+  useEffect(() => {
+    const sync = () => {
+      setCompareCount(getCompareList().length);
+      const ids = new Set([
+        ...getFavorites().map((p) => p.id),
+        ...getVisited().map((p) => p.id),
+      ]);
+      setNotebookCount(ids.size);
+    };
+    sync();
+    return subscribeNotebook(sync);
+  }, []);
 
   return (
     <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6">
@@ -63,6 +79,42 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-1.5">
+          <Link
+            href="/compare"
+            aria-label="Compare plants"
+            title="Compare plants"
+            className={`relative hidden h-9 w-9 items-center justify-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emeraldBrand sm:flex ${
+              pathname.startsWith("/compare")
+                ? "border-forest bg-forest text-ivory dark:border-emeraldBrand-dark dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                : "border-[var(--border)] bg-[var(--surface)]/80 text-[var(--text-secondary)] hover:border-emeraldBrand/40 hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Scale className="h-4 w-4" />
+            {compareCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emeraldBrand px-1 font-mono text-[9px] font-bold text-ivory">
+                {compareCount}
+              </span>
+            )}
+          </Link>
+
+          <Link
+            href="/notebook"
+            aria-label="Field Notebook"
+            title="Field Notebook"
+            className={`relative hidden h-9 w-9 items-center justify-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emeraldBrand sm:flex ${
+              pathname.startsWith("/notebook")
+                ? "border-forest bg-forest text-ivory dark:border-emeraldBrand-dark dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                : "border-[var(--border)] bg-[var(--surface)]/80 text-[var(--text-secondary)] hover:border-emeraldBrand/40 hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Bookmark className="h-4 w-4" />
+            {notebookCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-forest px-1 font-mono text-[9px] font-bold text-ivory dark:bg-emeraldBrand-dark dark:text-forest-deep">
+                {notebookCount}
+              </span>
+            )}
+          </Link>
+
           <Link
             href="/search"
             aria-label="Search flora"
@@ -121,6 +173,38 @@ export function Navbar() {
                   </Link>
                 );
               })}
+              <Link
+                href="/compare"
+                onClick={() => setMenuOpen(false)}
+                className={`flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm font-medium transition-colors ${
+                  pathname.startsWith("/compare")
+                    ? "bg-forest text-ivory dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                    : "text-[var(--text-secondary)] hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Scale className="h-4 w-4" /> Compare Plants
+                </span>
+                {compareCount > 0 && (
+                  <span className="font-mono text-xs">{compareCount}/3</span>
+                )}
+              </Link>
+              <Link
+                href="/notebook"
+                onClick={() => setMenuOpen(false)}
+                className={`flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm font-medium transition-colors ${
+                  pathname.startsWith("/notebook")
+                    ? "bg-forest text-ivory dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                    : "text-[var(--text-secondary)] hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Bookmark className="h-4 w-4" /> Field Notebook
+                </span>
+                {notebookCount > 0 && (
+                  <span className="font-mono text-xs">{notebookCount}</span>
+                )}
+              </Link>
             </div>
           </motion.nav>
         )}
