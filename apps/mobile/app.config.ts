@@ -4,7 +4,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "AgnesFlora",
   slug: "agnesflora",
-  version: "1.0.0",
+  version: "1.1.0",
   scheme: "agnesflora",
   orientation: "portrait",
   userInterfaceStyle: "automatic",
@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     // PERMANENT Android application ID - NEVER change between releases.
     package: "in.edu.stagnes.agnesflora",
-    versionCode: 7,
+    versionCode: 8,
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       backgroundColor: "#0D3B2E",
