@@ -34,8 +34,11 @@ import type {
 import { plantSubmissionFinalSchema } from "@agnesflora/validation";
 import { useAuth } from "@/auth/AuthContext";
 import {
+  type PublicLocationOption,
   createStudentPlantDraft,
   deleteStudentPlantImage,
+  fetchPublicFilterOptions,
+  fetchPublicLocations,
   fetchStudentPlantDetail,
   resubmitStudentPlant,
   submitStudentPlant,
@@ -50,6 +53,29 @@ import {
 import { useAppTheme } from "@/theme/ThemeContext";
 import { BotanicalCard } from "@/components/BotanicalCard";
 import { AnimatedButton } from "@/components/AnimatedButton";
+
+const DEFAULT_HABITATS = [
+  "Tropical",
+  "Coastal",
+  "Garden",
+  "Shade",
+  "Full Sun",
+  "Semi-shade",
+  "Wetland",
+  "Grassland",
+  "Forest",
+];
+
+function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const r = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const STEP_TITLES = [
@@ -152,6 +178,10 @@ export default function AddPlantWizardScreen() {
   const [latText, setLatText] = useState("");
   const [lngText, setLngText] = useState("");
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
+  const [locations, setLocations] = useState<PublicLocationOption[]>([]);
+  const [selectedZoneCode, setSelectedZoneCode] = useState<string>("__NEW__");
+  const [familyOptions, setFamilyOptions] = useState<string[]>([]);
+  const [habitatOptions, setHabitatOptions] = useState<string[]>(DEFAULT_HABITATS);
   const [loadingInit, setLoadingInit] = useState(Boolean(editId || localDraftId));
   const [saving, setSaving] = useState(false);
   const [autosaveNote, setAutosaveNote] = useState<string | null>(null);
@@ -212,6 +242,57 @@ export default function AddPlantWizardScreen() {
       active = false;
     };
   }, [editId, localDraftId, session?.access_token]);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicLocations()
+      .then((res) => {
+        if (active && res.data?.length) setLocations(res.data);
+      })
+      .catch(() => undefined);
+    fetchPublicFilterOptions()
+      .then((res) => {
+        if (!active) return;
+        if (res.data?.families) setFamilyOptions(res.data.families);
+        const merged = Array.from(
+          new Set([...(res.data?.habitats ?? []), ...DEFAULT_HABITATS])
+        ).sort();
+        setHabitatOptions(merged);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePickZone = (zoneCode: string) => {
+    setSelectedZoneCode(zoneCode);
+    if (zoneCode === "__NEW__") {
+      setField("college_block", "");
+      setField("garden_area", "");
+      return;
+    }
+    const found = locations.find((z) => z.zone_code === zoneCode);
+    if (found) {
+      setField("garden_area", found.zone_name);
+      setField("college_block", found.building_or_block ?? "");
+      if (found.latitude != null && !latText.trim()) setLatText(String(found.latitude));
+      if (found.longitude != null && !lngText.trim()) setLngText(String(found.longitude));
+    }
+  };
+
+  const nearbyExistingZone = useMemo(() => {
+    if (selectedZoneCode !== "__NEW__") return null;
+    const lat = Number(latText);
+    const lng = Number(lngText);
+    if (!latText.trim() || !lngText.trim() || Number.isNaN(lat) || Number.isNaN(lng)) return null;
+    for (const z of locations) {
+      if (z.latitude == null || z.longitude == null) continue;
+      const dist = distanceMeters(lat, lng, z.latitude, z.longitude);
+      if (dist <= 15) return { zone: z, dist: Math.round(dist) };
+    }
+    return null;
+  }, [selectedZoneCode, latText, lngText, locations]);
 
   const parsedPayload = useMemo<PlantSubmissionPayload>(() => {
     const lat = latText.trim() ? Number(latText.trim()) : null;
@@ -564,7 +645,31 @@ export default function AddPlantWizardScreen() {
               <FormField label="Division" value={form.division} onChangeText={(v) => setField("division", v)} />
               <FormField label="Class" value={form.class_name} onChangeText={(v) => setField("class_name", v)} />
               <FormField label="Order" value={form.order_name} onChangeText={(v) => setField("order_name", v)} />
-              <FormField label="Family" value={form.family} onChangeText={(v) => setField("family", v)} />
+              <FormField label="Family" value={form.family} onChangeText={(v) => setField("family", v)} placeholder="Pick below or type new" />
+              {familyOptions.length > 0 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: -8, marginBottom: 12 }}>
+                  {familyOptions.slice(0, 15).map((fam) => {
+                    const active = (form.family ?? "").toLowerCase() === fam.toLowerCase();
+                    return (
+                      <Pressable
+                        key={fam}
+                        onPress={() => setField("family", fam)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: active ? colors.accent : colors.border,
+                            backgroundColor: active ? colors.accent : colors.background,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: active ? colors.accentForeground : colors.textSecondary }}>
+                          {fam}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
               <FormField label="Genus" value={form.genus} onChangeText={(v) => setField("genus", v)} />
               <FormField label="Species" value={form.species} onChangeText={(v) => setField("species", v)} />
             </>
@@ -585,7 +690,29 @@ export default function AddPlantWizardScreen() {
 
           {step === 3 && (
             <>
-              <FormField label="Habitat" value={form.habitat} onChangeText={(v) => setField("habitat", v)} />
+              <FormField label="Habitat" value={form.habitat} onChangeText={(v) => setField("habitat", v)} placeholder="Pick below or type new" />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: -8, marginBottom: 14 }}>
+                {habitatOptions.slice(0, 15).map((h) => {
+                  const active = (form.habitat ?? "").toLowerCase() === h.toLowerCase();
+                  return (
+                    <Pressable
+                      key={h}
+                      onPress={() => setField("habitat", h)}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: active ? colors.accent : colors.border,
+                          backgroundColor: active ? colors.accent : colors.background,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: "600", color: active ? colors.accentForeground : colors.textSecondary }}>
+                        {h}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
               <FormField label="Native Region" value={form.native_region} onChangeText={(v) => setField("native_region", v)} />
               <Text style={[styles.label, { color: colors.textSecondary }]}>Origin Classification</Text>
               <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
@@ -652,10 +779,70 @@ export default function AddPlantWizardScreen() {
           {step === 5 && (
             <>
               <Text style={[styles.helper, { color: colors.textMuted }]}>
-                Provide only verified campus locations and actual GPS coordinates. Never fabricate coordinates.
+                Pick an existing campus zone to avoid duplicates, or choose + New Location to add one.
               </Text>
-              <FormField label="College Block" value={form.college_block} onChangeText={(v) => setField("college_block", v)} />
-              <FormField label="Garden / Campus Area" value={form.garden_area} onChangeText={(v) => setField("garden_area", v)} />
+              {locations.length > 0 && (
+                <>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>Campus Garden Zone</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                    {locations.map((z) => {
+                      const active = selectedZoneCode === z.zone_code;
+                      return (
+                        <Pressable
+                          key={z.zone_code}
+                          onPress={() => handlePickZone(z.zone_code)}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: active ? colors.accent : colors.border,
+                              backgroundColor: active ? colors.accent : colors.background,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: "600", color: active ? colors.accentForeground : colors.textSecondary }}>
+                            {z.zone_name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable
+                      onPress={() => handlePickZone("__NEW__")}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selectedZoneCode === "__NEW__" ? colors.accent : colors.border,
+                          backgroundColor: selectedZoneCode === "__NEW__" ? colors.accent : colors.background,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: selectedZoneCode === "__NEW__" ? colors.accentForeground : colors.accent }}>
+                        + New Location
+                      </Text>
+                    </Pressable>
+                  </ScrollView>
+                </>
+              )}
+              {(locations.length === 0 || selectedZoneCode === "__NEW__") && (
+                <>
+                  <FormField label="New College Block" value={form.college_block} onChangeText={(v) => setField("college_block", v)} />
+                  <FormField label="New Garden / Campus Area" value={form.garden_area} onChangeText={(v) => setField("garden_area", v)} />
+                </>
+              )}
+              {nearbyExistingZone && (
+                <View style={[styles.disclaimer, { borderColor: colors.warning, marginBottom: 12 }]}>
+                  <Ionicons name="location-outline" size={18} color={colors.warning} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                      Zone &ldquo;{nearbyExistingZone.zone.zone_name}&rdquo; is ~{nearbyExistingZone.dist} m away.
+                    </Text>
+                    <Pressable onPress={() => handlePickZone(nearbyExistingZone.zone.zone_code)} style={{ marginTop: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: colors.accent }}>
+                        Use existing zone →
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
               <FormField label="Specific Location Description" multiline value={form.location_description} onChangeText={(v) => setField("location_description", v)} />
               <FormField label="Latitude" keyboardType="decimal-pad" value={latText} onChangeText={setLatText} placeholder="e.g. 12.8781" />
               <FormField label="Longitude" keyboardType="decimal-pad" value={lngText} onChangeText={setLngText} placeholder="e.g. 74.8555" />

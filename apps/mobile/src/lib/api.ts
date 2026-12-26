@@ -12,6 +12,7 @@ import type {
   AppRole,
   AppUpdateCheckResponse,
   ChecklistItemRecord,
+  ConservationStatus,
   DataQualityIssue,
   GlossaryEntry,
   IdentificationResponseData,
@@ -478,6 +479,7 @@ export function updateTeacherPlant(
     category?: PlantCategory;
     description?: string;
     habitat?: string;
+    conservation_status?: ConservationStatus;
     edit_reason?: string;
   }
 ) {
@@ -485,6 +487,20 @@ export function updateTeacherPlant(
     accessToken,
     method: "PATCH",
     body,
+  });
+}
+
+export function syncApprovedImages(accessToken: string) {
+  return request<
+    APIResponse<{
+      submissions_checked: number;
+      promoted: number;
+      skipped_already_public: number;
+      failed: Array<{ submission_id: string; src_path?: string; error: string }>;
+    }>
+  >("/api/v1/teacher/plants/sync-approved-images", {
+    accessToken,
+    method: "POST",
   });
 }
 
@@ -543,6 +559,7 @@ export function createAdminUser(
     register_number?: string;
     academic_year?: string;
     designation?: string;
+    initial_password?: string;
   }
 ) {
   return request<APIResponse<AdminUserRecord>>(API_ENDPOINTS.ADMIN_USERS, {
@@ -1157,19 +1174,103 @@ export function fetchAdminMaintenance(accessToken: string) {
   return request<
     APIResponse<{
       web_enabled: boolean;
+      portal_enabled?: boolean;
       mobile_enabled: boolean;
       message?: string;
+      scheduled_start_at?: string | null;
+      scheduled_end_at?: string | null;
+      window_status?: "INACTIVE" | "SCHEDULED" | "ACTIVE" | "ENDED";
+      duration_minutes?: number | null;
     }>
   >(API_ENDPOINTS.ADMIN_MAINTENANCE, { accessToken });
 }
 
 export function patchAdminMaintenance(
   accessToken: string,
-  body: { web_enabled?: boolean; mobile_enabled?: boolean; message?: string }
+  body: {
+    web_enabled?: boolean;
+    portal_enabled?: boolean;
+    mobile_enabled?: boolean;
+    message?: string;
+    scheduled_start_at?: string | null;
+    scheduled_end_at?: string | null;
+    clear_schedule?: boolean;
+  }
 ) {
-  return request<APIResponse<{ web_enabled: boolean; mobile_enabled: boolean }>>(
-    API_ENDPOINTS.ADMIN_MAINTENANCE,
-    { accessToken, method: "PATCH", body }
+  return request<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_MAINTENANCE, {
+    accessToken,
+    method: "PATCH",
+    body,
+  });
+}
+
+export interface PublicLocationOption {
+  id: string;
+  zone_code: string;
+  zone_name: string;
+  building_or_block?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface PublicFilterOptions {
+  families: string[];
+  habitats: string[];
+}
+
+export function fetchPublicLocations() {
+  return request<APIResponse<PublicLocationOption[]>>(API_ENDPOINTS.CAMPUS_LOCATIONS);
+}
+
+export function fetchPublicFilterOptions() {
+  return request<APIResponse<PublicFilterOptions>>(API_ENDPOINTS.PLANT_FILTERS);
+}
+
+export interface AdminLocationRecord {
+  id: string;
+  zone_code: string;
+  zone_name: string;
+  building_or_block?: string | null;
+  description?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  is_public: boolean;
+}
+
+export function fetchAdminLocations(accessToken: string) {
+  return request<APIResponse<AdminLocationRecord[]>>("/api/v1/admin/locations", { accessToken });
+}
+
+export function createAdminLocation(
+  accessToken: string,
+  body: Omit<AdminLocationRecord, "id"> & { allow_nearby_coordinates?: boolean }
+) {
+  return request<APIResponse<AdminLocationRecord>>("/api/v1/admin/locations", {
+    accessToken,
+    method: "POST",
+    body,
+  });
+}
+
+export function updateAdminLocation(
+  accessToken: string,
+  locationId: string,
+  body: Partial<Omit<AdminLocationRecord, "id" | "zone_code">> & {
+    clear_coordinates?: boolean;
+    allow_nearby_coordinates?: boolean;
+  }
+) {
+  return request<APIResponse<AdminLocationRecord>>(`/api/v1/admin/locations/${locationId}`, {
+    accessToken,
+    method: "PATCH",
+    body,
+  });
+}
+
+export function deleteAdminLocation(accessToken: string, locationId: string) {
+  return request<APIResponse<{ deleted: boolean; id: string }>>(
+    `/api/v1/admin/locations/${locationId}`,
+    { accessToken, method: "DELETE" }
   );
 }
 

@@ -46,7 +46,17 @@ export default function AdminUsersScreen() {
   const [newRole, setNewRole] = useState<"STUDENT" | "TEACHER">("STUDENT");
   const [dept, setDept] = useState("");
   const [regId, setRegId] = useState("");
+  const [initialPassword, setInitialPassword] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const generatePassword = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*";
+    let pw = "";
+    for (let i = 0; i < 14; i += 1) {
+      pw += chars[Math.floor(Math.random() * chars.length)] ?? "A";
+    }
+    setInitialPassword(pw);
+  };
 
   const [selected, setSelected] = useState<AdminUserRecord | null>(null);
   const [reason, setReason] = useState("");
@@ -79,6 +89,11 @@ export default function AdminUsersScreen() {
       Alert.alert("Validation", "Email and full name are required.");
       return;
     }
+    const trimmedPw = initialPassword.trim();
+    if (trimmedPw && trimmedPw.length < 8) {
+      Alert.alert("Weak Password", "Initial password must be at least 8 characters (or leave blank for email invite).");
+      return;
+    }
     setBusy(true);
     try {
       await createAdminUser(session.access_token, {
@@ -87,13 +102,20 @@ export default function AdminUsersScreen() {
         role: newRole,
         department_code: dept.trim() || undefined,
         register_number: regId.trim() || undefined,
+        initial_password: trimmedPw || undefined,
       });
       setCreateOpen(false);
       setEmail("");
       setFullName("");
       setDept("");
       setRegId("");
-      Alert.alert("Invited", "Account provisioned via secure Supabase invite (no plaintext password).");
+      setInitialPassword("");
+      Alert.alert(
+        trimmedPw ? "Account Created" : "Invited",
+        trimmedPw
+          ? `User created with the initial password you set. They can change it anytime from Profile → Change Password.`
+          : "Account provisioned via secure Supabase invite email."
+      );
       await load();
     } catch (err) {
       Alert.alert("Error", err instanceof Error ? err.message : "Could not create user.");
@@ -226,7 +248,25 @@ export default function AdminUsersScreen() {
             <TextInput value={fullName} onChangeText={setFullName} placeholder="Full Name" placeholderTextColor={colors.textMuted} style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 8 }]} />
             <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Institutional Email" placeholderTextColor={colors.textMuted} style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 8 }]} />
             <TextInput value={dept} onChangeText={setDept} placeholder="Department Code (optional)" placeholderTextColor={colors.textMuted} style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 8 }]} />
-            <TextInput value={regId} onChangeText={setRegId} placeholder="Student / Staff ID (optional)" placeholderTextColor={colors.textMuted} style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 10 }]} />
+            <TextInput value={regId} onChangeText={setRegId} placeholder="Student / Staff ID (optional)" placeholderTextColor={colors.textMuted} style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 8 }]} />
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 10, alignItems: "center" }}>
+              <TextInput
+                value={initialPassword}
+                onChangeText={setInitialPassword}
+                autoCapitalize="none"
+                placeholder="Initial Password (optional, min 8)"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, { flex: 1, borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background }]}
+              />
+              <Pressable onPress={generatePassword} style={[styles.chip, { borderColor: colors.accent, paddingVertical: 10 }]}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: colors.accent }}>Generate</Text>
+              </Pressable>
+            </View>
+            {initialPassword ? (
+              <Text selectable style={{ fontSize: 11, color: colors.textSecondary, marginBottom: 8 }}>
+                Generated (long-press to copy): {initialPassword}
+              </Text>
+            ) : null}
             <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
               {(["STUDENT", "TEACHER"] as const).map((r) => (
                 <Pressable key={r} onPress={() => setNewRole(r)} style={[styles.chip, { flex: 1, alignItems: "center", borderColor: newRole === r ? colors.accent : colors.border, backgroundColor: newRole === r ? colors.accent : "transparent" }]}>
@@ -234,7 +274,7 @@ export default function AdminUsersScreen() {
                 </Pressable>
               ))}
             </View>
-            <AnimatedButton title="Send Secure Invite" loading={busy} onPress={() => void handleCreate()} />
+            <AnimatedButton title={initialPassword.trim() ? "Create Account" : "Send Secure Invite"} loading={busy} onPress={() => void handleCreate()} />
             <AnimatedButton title="Cancel" variant="outline" onPress={() => setCreateOpen(false)} style={{ marginTop: 8 }} />
           </View>
         </View>

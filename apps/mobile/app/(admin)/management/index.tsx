@@ -13,6 +13,7 @@ const MODULES: Array<{
 }> = [
   { slug: "ai-intelligence", title: "Botanical Intelligence & AI", subtitle: "Collection insights, AI status & data-quality issues", icon: "sparkles-outline" },
   { slug: "qr-analytics", title: "QR Bulk Export & Analytics", subtitle: "Permanent AGF QR sheets, ZIP export & scan metrics", icon: "qr-code-outline" },
+  { slug: "locations", title: "Garden Zones & GPS", subtitle: "Add/edit campus zones & verified map coordinates", icon: "location-outline" },
   { slug: "glossary", title: "Botanical Glossary", subtitle: "Edit public educational terminology & definitions", icon: "book-outline" },
   { slug: "categories", title: "Plant Categories", subtitle: "Create, toggle, and inspect botanical categories", icon: "pricetags-outline" },
   { slug: "taxonomy", title: "Taxonomy Reference", subtitle: "Manage Kingdom–Species reference records", icon: "git-branch-outline" },

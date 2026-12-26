@@ -6,13 +6,15 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { router } from "expo-router";
-import type { PlantCategory, TeacherPlantSummary } from "@agnesflora/shared-types";
+import { CONSERVATION_STATUS_LABELS } from "@agnesflora/constants";
+import type { ConservationStatus, PlantCategory, TeacherPlantSummary } from "@agnesflora/shared-types";
 import { useAuth } from "@/auth/AuthContext";
 import { createTeacherPlant, fetchTeacherPlants, updateTeacherPlant } from "@/lib/api";
 import { useAppTheme } from "@/theme/ThemeContext";
@@ -33,6 +35,7 @@ export default function TeacherPlantCollectionScreen() {
   const [editing, setEditing] = useState<TeacherPlantSummary | null>(null);
   const [commonName, setCommonName] = useState("");
   const [scientificName, setScientificName] = useState("");
+  const [conservationStatus, setConservationStatus] = useState<ConservationStatus | "">("");
   const [editReason, setEditReason] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -62,6 +65,7 @@ export default function TeacherPlantCollectionScreen() {
     setEditing(null);
     setCommonName("");
     setScientificName("");
+    setConservationStatus("");
     setEditReason("");
     setModalOpen(true);
   };
@@ -70,6 +74,7 @@ export default function TeacherPlantCollectionScreen() {
     setEditing(plant);
     setCommonName(plant.common_name);
     setScientificName(plant.scientific_name);
+    setConservationStatus("");
     setEditReason("");
     setModalOpen(true);
   };
@@ -85,6 +90,7 @@ export default function TeacherPlantCollectionScreen() {
         await updateTeacherPlant(session.access_token, editing.id, {
           common_name: commonName.trim(),
           scientific_name: scientificName.trim(),
+          conservation_status: conservationStatus || undefined,
           edit_reason: editReason.trim() || undefined,
         });
         Alert.alert(
@@ -208,13 +214,42 @@ export default function TeacherPlantCollectionScreen() {
               style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 10 }]}
             />
             {editing ? (
-              <TextInput
-                value={editReason}
-                onChangeText={setEditReason}
-                placeholder="Reason for edit (audited)"
-                placeholderTextColor={colors.textMuted}
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 10 }]}
-              />
+              <>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: colors.textSecondary, marginBottom: 6 }}>
+                  Conservation Status (optional update)
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                  {(Object.keys(CONSERVATION_STATUS_LABELS) as ConservationStatus[]).map((cs) => {
+                    const active = conservationStatus === cs;
+                    return (
+                      <Pressable
+                        key={cs}
+                        onPress={() => setConservationStatus(active ? "" : cs)}
+                        style={{
+                          borderWidth: 1,
+                          borderRadius: 999,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          marginRight: 6,
+                          borderColor: active ? colors.accent : colors.border,
+                          backgroundColor: active ? colors.accent : colors.background,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: active ? colors.accentForeground : colors.textSecondary }}>
+                          {CONSERVATION_STATUS_LABELS[cs]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <TextInput
+                  value={editReason}
+                  onChangeText={setEditReason}
+                  placeholder="Reason for edit (audited)"
+                  placeholderTextColor={colors.textMuted}
+                  style={[styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.background, marginBottom: 10 }]}
+                />
+              </>
             ) : null}
             <AnimatedButton title="Save" loading={saving} onPress={() => void handleSave()} />
             <AnimatedButton title="Cancel" variant="outline" onPress={() => setModalOpen(false)} style={{ marginTop: 8 }} />

@@ -3,16 +3,25 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
+  Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { router } from "expo-router";
-import type { TeacherPlantSummary } from "@agnesflora/shared-types";
+import { CONSERVATION_STATUS_LABELS } from "@agnesflora/constants";
+import type { ConservationStatus, TeacherPlantSummary } from "@agnesflora/shared-types";
 import { useAuth } from "@/auth/AuthContext";
-import { adminArchiveOrRestorePlant, fetchAdminPlants } from "@/lib/api";
+import {
+  adminArchiveOrRestorePlant,
+  fetchAdminPlants,
+  syncApprovedImages,
+  updateTeacherPlant,
+} from "@/lib/api";
 import { useAppTheme } from "@/theme/ThemeContext";
 import { BotanicalCard } from "@/components/BotanicalCard";
 import { AnimatedButton } from "@/components/AnimatedButton";
@@ -26,6 +35,10 @@ export default function AdminPlantsScreen() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [csTarget, setCsTarget] = useState<TeacherPlantSummary | null>(null);
+  const [csValue, setCsValue] = useState<ConservationStatus>("UNKNOWN");
+  const [csSaving, setCsSaving] = useState(false);
 
   const load = useCallback(async () => {
     if (!session?.access_token) {
@@ -73,6 +86,41 @@ export default function AdminPlantsScreen() {
     );
   };
 
+  const handleSyncApproved = async () => {
+    if (!session?.access_token) return;
+    setSyncing(true);
+    try {
+      const res = await syncApprovedImages(session.access_token);
+      Alert.alert(
+        "Public Sync Complete",
+        `Checked: ${res.data.submissions_checked}\nPromoted: ${res.data.promoted}\nAlready public: ${res.data.skipped_already_public}\nFailed: ${res.data.failed.length}`
+      );
+      await load();
+    } catch (err) {
+      Alert.alert("Sync Failed", err instanceof Error ? err.message : "Could not sync approved photos.");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleSaveConservation = async () => {
+    if (!session?.access_token || !csTarget) return;
+    setCsSaving(true);
+    try {
+      await updateTeacherPlant(session.access_token, csTarget.id, {
+        conservation_status: csValue,
+        edit_reason: `Updated conservation status to ${csValue}`,
+      });
+      setCsTarget(null);
+      Alert.alert("Updated", "Conservation status saved.");
+      await load();
+    } catch (err) {
+      Alert.alert("Error", err instanceof Error ? err.message : "Update failed.");
+    } finally {
+      setCsSaving(false);
+    }
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={styles.top}>
@@ -82,6 +130,13 @@ export default function AdminPlantsScreen() {
           placeholder="Search all plants by name or ID..."
           placeholderTextColor={colors.textMuted}
           style={[styles.input, { borderColor: colors.border, backgroundColor: colors.surface, color: colors.textPrimary }]}
+        />
+        <AnimatedButton
+          title="Sync Approved Photos & Metadata to Public"
+          variant="outline"
+          loading={syncing}
+          onPress={() => void handleSyncApproved()}
+          style={{ marginTop: 8, paddingVertical: 9 }}
         />
       </View>
 
@@ -130,10 +185,56 @@ export default function AdminPlantsScreen() {
                   style={{ flex: 1, paddingVertical: 10 }}
                 />
               </View>
+              <AnimatedButton
+                title="Conservation Status"
+                variant="outline"
+                onPress={() => {
+                  setCsTarget(item);
+                  setCsValue("UNKNOWN");
+                }}
+                style={{ marginTop: 8, paddingVertical: 8 }}
+              />
             </BotanicalCard>
           )}
         />
       )}
+
+      <Modal visible={csTarget !== null} transparent animationType="slide" onRequestClose={() => setCsTarget(null)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
+            <Text style={{ fontSize: 18, fontWeight: "700", color: colors.textPrimary }}>
+              Conservation Status
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 12 }}>
+              {csTarget?.common_name} ({csTarget?.accession_code})
+            </Text>
+            <ScrollView style={{ maxHeight: 260, marginBottom: 12 }}>
+              {(Object.keys(CONSERVATION_STATUS_LABELS) as ConservationStatus[]).map((cs) => {
+                const active = csValue === cs;
+                return (
+                  <Pressable
+                    key={cs}
+                    onPress={() => setCsValue(cs)}
+                    style={[
+                      styles.csRow,
+                      {
+                        borderColor: active ? colors.accent : colors.border,
+                        backgroundColor: active ? colors.accent : colors.background,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: active ? colors.accentForeground : colors.textPrimary }}>
+                      {CONSERVATION_STATUS_LABELS[cs]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <AnimatedButton title="Save Status" loading={csSaving} onPress={() => void handleSaveConservation()} />
+            <AnimatedButton title="Cancel" variant="outline" onPress={() => setCsTarget(null)} style={{ marginTop: 8 }} />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -144,4 +245,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   list: { padding: 14, gap: 12, paddingBottom: 32 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
+  modalCard: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
+  csRow: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, marginBottom: 8 },
 });
