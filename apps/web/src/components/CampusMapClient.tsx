@@ -21,10 +21,16 @@ export function CampusMapClient({
   zones,
   mapPlants = [],
   errorMessage,
+  initialZoneCode = null,
+  initialLat = null,
+  initialLng = null,
 }: {
   zones: CampusZoneOverview[] | null;
   mapPlants?: MapPlantMarker[];
   errorMessage?: string;
+  initialZoneCode?: string | null;
+  initialLat?: number | null;
+  initialLng?: number | null;
 }) {
   const [areaFilter, setAreaFilter] = useState("");
   const safeZones = useMemo(() => {
@@ -43,7 +49,12 @@ export function CampusMapClient({
     [safeZones]
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(safeZones[0]?.id ?? null);
+  const initialMatchedZone = initialZoneCode
+    ? safeZones.find((z) => z.zone_code.toLowerCase() === initialZoneCode.toLowerCase())
+    : undefined;
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialMatchedZone?.id ?? safeZones[0]?.id ?? null
+  );
   const selected = safeZones.find((z) => z.id === selectedId) ?? safeZones[0] ?? null;
 
   // Pick the active real GPS anchor strictly from stored PostgreSQL coordinates (never fabricated).
@@ -59,6 +70,13 @@ export function CampusMapClient({
         lat: selected.latitude,
         lng: selected.longitude,
         label: selected.zone_name,
+      };
+    }
+    if (initialLat !== null && initialLng !== null) {
+      return {
+        lat: initialLat,
+        lng: initialLng,
+        label: selected?.zone_name ?? initialZoneCode ?? "Campus Specimen",
       };
     }
     const firstZone = geoZones[0];
@@ -78,7 +96,7 @@ export function CampusMapClient({
       };
     }
     return null;
-  }, [geoZones, mapPlants, selected]);
+  }, [geoZones, initialLat, initialLng, initialZoneCode, mapPlants, selected]);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">

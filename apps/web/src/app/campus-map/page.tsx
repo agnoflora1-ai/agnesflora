@@ -12,10 +12,26 @@ export const metadata: Metadata = {
   alternates: { canonical: "/campus-map" },
 };
 
-export default async function CampusMapPage() {
+export default async function CampusMapPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ zone?: string; lat?: string; lng?: string }>;
+}) {
+  const sp = await searchParams;
   const [{ data, errorMessage }, mapPlants] = await Promise.all([
     fetchCampusLocations(),
     fetchPublicMapPlants(),
   ]);
-  return <CampusMapClient zones={data} mapPlants={mapPlants} errorMessage={errorMessage} />;
+  const initialLat = sp.lat ? Number(sp.lat) : null;
+  const initialLng = sp.lng ? Number(sp.lng) : null;
+  return (
+    <CampusMapClient
+      zones={data}
+      mapPlants={mapPlants}
+      errorMessage={errorMessage}
+      initialZoneCode={sp.zone ?? null}
+      initialLat={initialLat !== null && Number.isFinite(initialLat) ? initialLat : null}
+      initialLng={initialLng !== null && Number.isFinite(initialLng) ? initialLng : null}
+    />
+  );
 }
