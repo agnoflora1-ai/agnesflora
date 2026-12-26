@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { API_ENDPOINTS } from "@agnesflora/constants";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
@@ -79,11 +80,21 @@ export default function AdminPlantsPage() {
 
   return (
     <PortalShell allowedRoles={["SUPER_ADMIN"]}>
-      <h1 className="font-display text-4xl font-semibold">All Campus Plants</h1>
-      <p className="mt-1 text-sm text-[var(--text-secondary)]">
-        Manage global plant records, soft-archive/restore status, and QR label exports. Permanent
-        plant IDs are preserved across archives.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-4xl font-semibold">All Campus Plants</h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Manage global plant records, soft-archive/restore status, and QR label exports. Permanent
+            plant IDs are preserved across archives.
+          </p>
+        </div>
+        <Link
+          href="/teacher/submissions"
+          className="rounded-full bg-forest px-5 py-2.5 text-xs font-semibold text-ivory"
+        >
+          Review Pending Submissions
+        </Link>
+      </div>
 
       <input
         type="search"

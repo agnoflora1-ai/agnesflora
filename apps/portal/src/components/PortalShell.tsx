@@ -48,6 +48,7 @@ const ROLE_NAV: Record<AppRole, NavItem[]> = {
   ],
   SUPER_ADMIN: [
     { href: "/admin", label: "Overview", icon: ShieldCheck },
+    { href: "/teacher/submissions", label: "Submissions Review", icon: CheckCircle2 },
     { href: "/admin/users", label: "Users & Roles", icon: Users },
     { href: "/admin/plants", label: "All Plants", icon: Leaf },
     { href: "/admin/qr", label: "QR & Bulk Exports", icon: QrCode },

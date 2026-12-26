@@ -21,9 +21,13 @@ export default function TeacherSubmissionsPage() {
 
   const load = useCallback(async () => {
     if (!accessToken) return;
+    setLoading(true);
+    setError(null);
     try {
       const res = await fetchTeacherSubmissions(accessToken, statusFilter);
       setItems(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load student submissions.");
     } finally {
       setLoading(false);
     }
@@ -104,7 +108,8 @@ export default function TeacherSubmissionsPage() {
           <p className="text-sm text-[var(--text-muted)]">Loading…</p>
         ) : items.length === 0 ? (
           <div className="portal-card p-8 text-center text-sm text-[var(--text-muted)]">
-            No submissions in this queue.
+            No submissions in this queue. (Students must click{" "}
+            <strong>Submit for Verification</strong> — drafts do not appear here.)
           </div>
         ) : (
           items.map((item) => {

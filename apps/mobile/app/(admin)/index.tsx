@@ -130,6 +130,13 @@ export default function AdminOverviewScreen() {
               </BotanicalCard>
             ))}
           </View>
+          <BotanicalCard style={{ marginTop: 10 }}>
+            <Pressable onPress={() => router.push("/(teacher)/submissions" as never)}>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: colors.accent }}>
+                Review &amp; Approve Student Submissions ({data.plant_stats.pending_submissions} pending) →
+              </Text>
+            </Pressable>
+          </BotanicalCard>
 
           <BotanicalCard style={{ marginTop: 14 }}>
             <Text style={{ fontSize: 16, fontWeight: "700", color: colors.textPrimary }}>

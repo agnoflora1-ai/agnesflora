@@ -172,12 +172,20 @@ export default function AdminOverviewPage() {
             <section className="portal-card p-6">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-2xl font-semibold">Botanical Records</h2>
-                <Link
-                  href="/admin/plants"
-                  className="text-xs font-semibold text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
-                >
-                  View All Plants
-                </Link>
+                <div className="flex items-center gap-3">
+                  <Link
+                    href="/teacher/submissions"
+                    className="text-xs font-semibold text-amber-700 hover:underline dark:text-amber-300"
+                  >
+                    Review Submissions
+                  </Link>
+                  <Link
+                    href="/admin/plants"
+                    className="text-xs font-semibold text-emeraldBrand hover:underline dark:text-emeraldBrand-dark"
+                  >
+                    View All Plants
+                  </Link>
+                </div>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {[
@@ -202,8 +210,9 @@ export default function AdminOverviewPage() {
           </div>
 
           {/* Quick Shortcuts */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[
+              { href: "/teacher/submissions", label: "Review Submissions" },
               { href: "/admin/qr", label: "QR & Bulk Exports" },
               { href: "/admin/glossary", label: "Botanical Glossary" },
               { href: "/admin/intelligence", label: "AI & Data Quality" },
