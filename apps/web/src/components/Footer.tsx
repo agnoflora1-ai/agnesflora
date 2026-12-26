@@ -52,6 +52,21 @@ export function Footer() {
                 Instant Search
               </Link>
             </li>
+            <li>
+              <Link href="/quiz" className="hover:text-emeraldBrand dark:hover:text-emeraldBrand-dark">
+                Botanical Quiz
+              </Link>
+            </li>
+            <li>
+              <Link href="/compare" className="hover:text-emeraldBrand dark:hover:text-emeraldBrand-dark">
+                Compare Plants
+              </Link>
+            </li>
+            <li>
+              <Link href="/notebook" className="hover:text-emeraldBrand dark:hover:text-emeraldBrand-dark">
+                Field Notebook
+              </Link>
+            </li>
           </ul>
         </div>
 

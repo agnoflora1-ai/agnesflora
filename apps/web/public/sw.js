@@ -2,6 +2,7 @@ const CACHE_NAME = "agnesflora-v1";
 const PRECACHE_URLS = [
   "/",
   "/explore",
+  "/quiz",
   "/notebook",
   "/compare",
   "/offline",

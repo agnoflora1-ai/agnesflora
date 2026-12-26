@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { href: "/families", label: "Families" },
   { href: "/collections", label: "Collections" },
   { href: "/glossary", label: "Glossary" },
+  { href: "/quiz", label: "Quiz" },
   { href: "/campus-map", label: "Map" },
 ] as const;
 
