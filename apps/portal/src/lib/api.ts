@@ -221,6 +221,16 @@ export const teacherRequestCorrections = (
 export const fetchTeacherPlants = (token: string) =>
   apiRequest<APIResponse<Array<Record<string, unknown>>>>(API_ENDPOINTS.TEACHER_PLANTS, { token });
 
+export const syncApprovedImages = (token: string) =>
+  apiRequest<
+    APIResponse<{
+      submissions_checked: number;
+      promoted: number;
+      skipped_already_public: number;
+      failed: Array<{ submission_id: string; src_path?: string; error: string }>;
+    }>
+  >("/api/v1/teacher/plants/sync-approved-images", { token, method: "POST" });
+
 // Super Admin
 export const fetchAdminDashboard = (token: string) =>
   apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_DASHBOARD, { token });

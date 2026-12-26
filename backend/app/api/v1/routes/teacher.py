@@ -621,8 +621,11 @@ def _promote_submission_images_to_public(
     submission_id: str,
     public_plant_id: str,
     common_name: str,
-) -> int:
-    """Copy approved submission photos from private plant-drafts to public plant-images."""
+) -> tuple[int, int, list[dict[str, str]]]:
+    """Copy approved submission photos from private plant-drafts to public plant-images.
+
+    Returns (promoted_count, skipped_count, failed_items).
+    """
     try:
         sub_imgs = (
             client.table("submission_images")
@@ -636,15 +639,15 @@ def _promote_submission_images_to_public(
         )
     except Exception as exc:
         logger.warning("Could not query submission_images for %s: %s", submission_id, exc)
-        return 0
+        return 0, 0, [{"submission_id": submission_id, "error": str(exc)}]
     if not sub_imgs:
-        return 0
+        return 0, 0, []
 
     try:
         storage = get_storage_service()
     except Exception as exc:
         logger.warning("Storage unavailable during image promotion: %s", exc)
-        return 0
+        return 0, 0, [{"submission_id": submission_id, "error": str(exc)}]
 
     existing_rows = (
         client.table("plant_images")
@@ -657,6 +660,8 @@ def _promote_submission_images_to_public(
     has_primary = any(bool(r.get("is_primary")) for r in existing_rows)
     existing_paths = {str(r.get("storage_path") or "") for r in existing_rows}
     promoted = 0
+    skipped = 0
+    failed: list[dict[str, str]] = []
 
     for idx, img in enumerate(sub_imgs):
         src_bucket = str(img.get("storage_bucket") or "")
@@ -666,6 +671,7 @@ def _promote_submission_images_to_public(
         filename = src_path.rsplit("/", 1)[-1]
         dest_path = f"approved/{public_plant_id}/{filename}"
         if dest_path in existing_paths:
+            skipped += 1
             continue
         mime = str(img.get("mime_type") or "image/jpeg")
         try:
@@ -688,10 +694,80 @@ def _promote_submission_images_to_public(
             ).execute()
             if is_primary:
                 has_primary = True
+            existing_paths.add(dest_path)
             promoted += 1
         except Exception as exc:
             logger.warning("Failed to promote image %s/%s: %s", src_bucket, src_path, exc)
-    return promoted
+            failed.append(
+                {
+                    "submission_id": submission_id,
+                    "src_path": f"{src_bucket}/{src_path}",
+                    "error": str(exc)[:300],
+                }
+            )
+    return promoted, skipped, failed
+
+
+@router.post(
+    "/plants/sync-approved-images",
+    response_model=APIResponse[dict[str, Any]],
+    summary="Backfill approved submission photos from plant-drafts into public plant-images",
+    dependencies=[Depends(rate_limit("auth"))],
+)
+async def sync_approved_submission_images(
+    user: AuthenticatedUser = Depends(require_roles("TEACHER", "SUPER_ADMIN")),
+) -> APIResponse[dict[str, Any]]:
+    client = get_supabase_admin()
+    approved_rows = (
+        client.table("plant_submissions")
+        .select("id, plant_id, payload")
+        .eq("status", "APPROVED")
+        .execute()
+        .data
+        or []
+    )
+    total_promoted = 0
+    total_skipped = 0
+    all_failed: list[dict[str, str]] = []
+    checked = 0
+
+    for sub in approved_rows:
+        pub_id = sub.get("plant_id")
+        if not pub_id:
+            continue
+        checked += 1
+        raw_p = sub.get("payload")
+        payload_d: dict[str, Any] = raw_p if isinstance(raw_p, dict) else {}
+        common_name = str(payload_d.get("common_name") or "Campus Plant")
+        promoted, skipped, failed = _promote_submission_images_to_public(
+            client,
+            submission_id=str(sub["id"]),
+            public_plant_id=str(pub_id),
+            common_name=common_name,
+        )
+        total_promoted += promoted
+        total_skipped += skipped
+        all_failed.extend(failed)
+
+    if total_promoted > 0:
+        invalidate_public_catalog_cache()
+        _log_audit(
+            client,
+            user=user,
+            action="teacher.images.synced_public",
+            entity_type="plant_images",
+            entity_id="bulk",
+            changes={"promoted": total_promoted, "failed": len(all_failed)},
+        )
+
+    return APIResponse(
+        data={
+            "submissions_checked": checked,
+            "promoted": total_promoted,
+            "skipped_already_public": total_skipped,
+            "failed": all_failed,
+        }
+    )
 
 
 @router.post(
@@ -776,8 +852,10 @@ async def approve_submission(
         if created_plants:
             public_plant_id = created_plants[0]["id"]
 
+    promoted_images = 0
+    promotion_errors: list[dict[str, str]] = []
     if public_plant_id:
-        _promote_submission_images_to_public(
+        promoted_images, _skipped, promotion_errors = _promote_submission_images_to_public(
             client,
             submission_id=plant_id,
             public_plant_id=str(public_plant_id),
@@ -841,6 +919,8 @@ async def approve_submission(
             "approved_by_name": user.full_name,
             "approved_at": now_iso,
             "public_plant_id": public_plant_id,
+            "promoted_images_count": promoted_images,
+            "image_promotion_errors": promotion_errors,
             "lock_version": next_lock,
         }
     )

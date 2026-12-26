@@ -12,6 +12,7 @@ import {
   adminArchiveToggle,
   downloadBlob,
   fetchAdminPlants,
+  syncApprovedImages,
   triggerBrowserDownload,
 } from "@/lib/api";
 
@@ -23,8 +24,34 @@ export default function AdminPlantsPage() {
   const [labelTemplate, setLabelTemplate] = useState("STANDARD");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleSyncPhotos = async () => {
+    if (!accessToken) return;
+    setSyncing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await syncApprovedImages(accessToken);
+      const d = res.data;
+      if (d.failed.length > 0) {
+        setError(
+          `Synced ${d.promoted} photo(s), ${d.skipped_already_public} already public, ${d.failed.length} failed: ${d.failed[0]?.error ?? "unknown error"}`
+        );
+      } else {
+        setNotice(
+          `Synced ${d.promoted} approved photo(s) to public plant-images (${d.skipped_already_public} already public, ${d.submissions_checked} checked).`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sync approved photos.");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!accessToken) return;
@@ -108,12 +135,22 @@ export default function AdminPlantsPage() {
             Permanent plant IDs are preserved across archives.
           </p>
         </div>
-        <Link
-          href="/teacher/submissions"
-          className="rounded-full bg-forest px-5 py-2.5 text-xs font-semibold text-ivory"
-        >
-          Review Pending Submissions
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={() => void handleSyncPhotos()}
+            className="rounded-full border border-emeraldBrand/40 px-4 py-2.5 text-xs font-semibold text-emeraldBrand hover:bg-emeraldBrand/10 disabled:opacity-50 dark:text-emeraldBrand-dark"
+          >
+            {syncing ? "Syncing Photos…" : "Sync Approved Photos to Public"}
+          </button>
+          <Link
+            href="/teacher/submissions"
+            className="rounded-full bg-forest px-5 py-2.5 text-xs font-semibold text-ivory"
+          >
+            Review Pending Submissions
+          </Link>
+        </div>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -160,6 +197,11 @@ export default function AdminPlantsPage() {
       {error && (
         <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div className="mt-4 rounded-xl border border-emeraldBrand/30 bg-emeraldBrand/10 p-3 text-xs text-emeraldBrand dark:text-emeraldBrand-dark">
+          {notice}
         </div>
       )}
 
