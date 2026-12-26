@@ -700,6 +700,10 @@ def _resolve_or_create_location(
         if existing:
             return str(existing[0]["id"])
         loc_desc = str(payload.get("location_description") or "").strip() or None
+        raw_lat = payload.get("latitude")
+        raw_lng = payload.get("longitude")
+        lat_val = float(raw_lat) if isinstance(raw_lat, int | float) else None
+        lng_val = float(raw_lng) if isinstance(raw_lng, int | float) else None
         created = (
             client.table("plant_locations")
             .insert(
@@ -708,6 +712,8 @@ def _resolve_or_create_location(
                     "zone_name": zone_name,
                     "building_or_block": college_block[:160] if college_block else None,
                     "description": loc_desc,
+                    "latitude": lat_val,
+                    "longitude": lng_val,
                     "is_public": True,
                 }
             )

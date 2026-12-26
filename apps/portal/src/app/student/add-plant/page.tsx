@@ -25,6 +25,8 @@ export default function StudentAddPlantPage() {
   const [medicinalUses, setMedicinalUses] = useState("");
   const [collegeBlock, setCollegeBlock] = useState("");
   const [gardenArea, setGardenArea] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [createdDraftId, setCreatedDraftId] = useState<string | null>(null);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
@@ -59,6 +61,8 @@ export default function StudentAddPlantPage() {
           medicinal_uses: medicinalUses.trim() || undefined,
           college_block: collegeBlock.trim() || undefined,
           garden_area: gardenArea.trim() || undefined,
+          latitude: latitude.trim() ? Number(latitude) : undefined,
+          longitude: longitude.trim() ? Number(longitude) : undefined,
         });
         subId = created.data.id;
         setCreatedDraftId(subId);
@@ -135,6 +139,30 @@ export default function StudentAddPlantPage() {
         <input className={inputCls} placeholder="Habitat" value={habitat} onChange={(e) => setHabitat(e.target.value)} />
         <input className={inputCls} placeholder="College Block" value={collegeBlock} onChange={(e) => setCollegeBlock(e.target.value)} />
         <input className={inputCls} placeholder="Garden Area" value={gardenArea} onChange={(e) => setGardenArea(e.target.value)} />
+        <div className="flex gap-2 sm:col-span-2">
+          <input className={inputCls} placeholder="Latitude (optional GPS, e.g. 12.8736)" value={latitude} onChange={(e) => setLatitude(e.target.value)} />
+          <input className={inputCls} placeholder="Longitude (optional GPS, e.g. 74.8421)" value={longitude} onChange={(e) => setLongitude(e.target.value)} />
+          <button
+            type="button"
+            onClick={() => {
+              if (!navigator.geolocation) {
+                setError("Geolocation is not supported in this browser.");
+                return;
+              }
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  setLatitude(pos.coords.latitude.toFixed(6));
+                  setLongitude(pos.coords.longitude.toFixed(6));
+                },
+                (err) => setError(`GPS error: ${err.message}`),
+                { enableHighAccuracy: true, timeout: 10000 }
+              );
+            }}
+            className="shrink-0 rounded-xl border border-emeraldBrand/40 px-3.5 text-xs font-semibold text-emeraldBrand hover:bg-emeraldBrand/10 dark:text-emeraldBrand-dark"
+          >
+            Use GPS
+          </button>
+        </div>
         <textarea className={`${inputCls} sm:col-span-2`} rows={3} placeholder="General Botanical Description" value={description} onChange={(e) => setDescription(e.target.value)} />
         <div className="sm:col-span-2">
           <textarea className={inputCls} rows={2} placeholder="Medicinal Uses (educational only)" value={medicinalUses} onChange={(e) => setMedicinalUses(e.target.value)} />

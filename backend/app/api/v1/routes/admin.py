@@ -130,6 +130,26 @@ class AdminPlantUpdateRequest(BaseModel):
     edit_reason: str | None = Field(default=None, max_length=500)
 
 
+class AdminLocationRequest(BaseModel):
+    zone_code: str = Field(pattern=r"^[A-Z0-9_]{2,32}$")
+    zone_name: str = Field(min_length=2, max_length=160)
+    building_or_block: str | None = Field(default=None, max_length=160)
+    description: str | None = Field(default=None, max_length=500)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    is_public: bool = True
+
+
+class AdminLocationUpdateRequest(BaseModel):
+    zone_name: str | None = Field(default=None, min_length=2, max_length=160)
+    building_or_block: str | None = Field(default=None, max_length=160)
+    description: str | None = Field(default=None, max_length=500)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    is_public: bool | None = None
+    clear_coordinates: bool = False
+
+
 def _audit(
     client: Any,
     *,
@@ -1342,6 +1362,122 @@ async def mark_admin_notification_read(
 # =============================================================================
 # Phase 8 — Super Admin Botanical Glossary Management
 # =============================================================================
+
+
+@router.get("/locations", response_model=APIResponse[list[dict[str, Any]]])
+async def list_admin_locations(
+    _admin: AuthenticatedUser = Depends(require_roles("SUPER_ADMIN")),
+) -> APIResponse[list[dict[str, Any]]]:
+    rows = (
+        get_supabase_admin()
+        .table("plant_locations")
+        .select("*")
+        .order("zone_name")
+        .execute()
+        .data
+        or []
+    )
+    return APIResponse(data=list(rows))
+
+
+@router.post(
+    "/locations",
+    response_model=APIResponse[dict[str, Any]],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_admin_location(
+    body: AdminLocationRequest,
+    admin: AuthenticatedUser = Depends(require_roles("SUPER_ADMIN")),
+) -> APIResponse[dict[str, Any]]:
+    client = get_supabase_admin()
+    existing = (
+        client.table("plant_locations")
+        .select("id")
+        .eq("zone_code", body.zone_code)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if existing:
+        raise AppError(
+            code="DUPLICATE_ZONE_CODE",
+            message=f"Zone code '{body.zone_code}' already exists.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    created = client.table("plant_locations").insert(body.model_dump()).execute().data or []
+    _audit(
+        client,
+        admin=admin,
+        action="admin.location.created",
+        entity_type="plant_location",
+        entity_id=str(created[0]["id"]) if created else None,
+        changes={"zone_code": body.zone_code},
+    )
+    invalidate_public_catalog_cache()
+    return APIResponse(data=created[0])
+
+
+@router.patch("/locations/{location_id}", response_model=APIResponse[dict[str, Any]])
+async def update_admin_location(
+    location_id: str,
+    body: AdminLocationUpdateRequest,
+    admin: AuthenticatedUser = Depends(require_roles("SUPER_ADMIN")),
+) -> APIResponse[dict[str, Any]]:
+    client = get_supabase_admin()
+    updates = body.model_dump(exclude_none=True, exclude={"clear_coordinates"})
+    if body.clear_coordinates:
+        updates["latitude"] = None
+        updates["longitude"] = None
+    if not updates:
+        raise AppError("EMPTY_UPDATE", "No fields provided to update.", status_code=400)
+    updated = (
+        client.table("plant_locations")
+        .update(updates)
+        .eq("id", location_id)
+        .execute()
+        .data
+        or []
+    )
+    if not updated:
+        raise NotFoundError("Garden zone not found.", code="LOCATION_NOT_FOUND")
+    _audit(
+        client,
+        admin=admin,
+        action="admin.location.updated",
+        entity_type="plant_location",
+        entity_id=location_id,
+        changes={"keys": sorted(updates.keys())},
+    )
+    invalidate_public_catalog_cache()
+    return APIResponse(data=updated[0])
+
+
+@router.delete("/locations/{location_id}", response_model=APIResponse[dict[str, Any]])
+async def delete_admin_location(
+    location_id: str,
+    admin: AuthenticatedUser = Depends(require_roles("SUPER_ADMIN")),
+) -> APIResponse[dict[str, Any]]:
+    client = get_supabase_admin()
+    deleted = (
+        client.table("plant_locations")
+        .delete()
+        .eq("id", location_id)
+        .execute()
+        .data
+        or []
+    )
+    if not deleted:
+        raise NotFoundError("Garden zone not found.", code="LOCATION_NOT_FOUND")
+    _audit(
+        client,
+        admin=admin,
+        action="admin.location.deleted",
+        entity_type="plant_location",
+        entity_id=location_id,
+    )
+    invalidate_public_catalog_cache()
+    return APIResponse(data={"deleted": True, "id": location_id})
 
 
 @router.get("/glossary", response_model=APIResponse[list[dict[str, Any]]])

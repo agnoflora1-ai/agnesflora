@@ -393,6 +393,47 @@ export const deleteAdminGlossary = (token: string, id: string) =>
 export const fetchAdminAIAnalytics = (token: string) =>
   apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_AI_ANALYTICS, { token });
 
+export interface AdminLocationRecord {
+  id: string;
+  zone_code: string;
+  zone_name: string;
+  building_or_block?: string | null;
+  description?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  is_public: boolean;
+}
+
+export const fetchAdminLocations = (token: string) =>
+  apiRequest<APIResponse<AdminLocationRecord[]>>("/api/v1/admin/locations", { token });
+
+export const createAdminLocation = (
+  token: string,
+  body: Omit<AdminLocationRecord, "id">
+) =>
+  apiRequest<APIResponse<AdminLocationRecord>>("/api/v1/admin/locations", {
+    token,
+    method: "POST",
+    body,
+  });
+
+export const updateAdminLocation = (
+  token: string,
+  locationId: string,
+  body: Partial<Omit<AdminLocationRecord, "id" | "zone_code">> & { clear_coordinates?: boolean }
+) =>
+  apiRequest<APIResponse<AdminLocationRecord>>(`/api/v1/admin/locations/${locationId}`, {
+    token,
+    method: "PATCH",
+    body,
+  });
+
+export const deleteAdminLocation = (token: string, locationId: string) =>
+  apiRequest<APIResponse<{ deleted: boolean; id: string }>>(
+    `/api/v1/admin/locations/${locationId}`,
+    { token, method: "DELETE" }
+  );
+
 export const fetchQRAnalyticsOverview = (token: string, days = 30) =>
   apiRequest<APIResponse<Record<string, unknown>>>(
     `${API_ENDPOINTS.QR_ANALYTICS_OVERVIEW}?days=${days}`,
