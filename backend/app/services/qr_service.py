@@ -238,6 +238,19 @@ def _draw_wrapped_text(
     return curr_y
 
 
+def normalize_brand_title(raw: str | None) -> str:
+    """Keep the short brand wordmark on QR labels without duplicating the college subtitle."""
+    if not raw or not raw.strip():
+        return "AgnesFlora"
+    cleaned = raw.strip()
+    # Strip duplicated institution suffix such as " — St. Agnes College (Autonomous)"
+    parts = re.split(r"\s*[—–-]\s*St\.\s*Agnes\b", cleaned, maxsplit=1, flags=re.IGNORECASE)
+    short = parts[0].strip() if parts else cleaned
+    if not short:
+        return "AgnesFlora"
+    return short[:36]
+
+
 def _draw_leaf_emblem(
     c: canvas.Canvas, cx: float, cy: float, size: float, fill_hex: str, vein_hex: str
 ) -> None:
@@ -507,7 +520,7 @@ def _draw_label_card(
         brand_size = max(7.0, min(11.0, header_h * 0.38))
         _draw_wrapped_text(
             c,
-            opts.brand_title,
+            normalize_brand_title(opts.brand_title),
             text_x,
             y + h - header_h * 0.44,
             max_brand_w,
@@ -745,7 +758,11 @@ def generate_a4_label_sheet_pdf(
         c.saveState()
         c.setFont("Times-Bold", 8.5)
         c.setFillColor(colors.HexColor(FOREST_HEX))
-        c.drawString(margin, page_h - 8.2 * mm, f"{opts.brand_title} · Printable Label Sheet")
+        c.drawString(
+            margin,
+            page_h - 8.2 * mm,
+            f"{normalize_brand_title(opts.brand_title)} · Printable Label Sheet",
+        )
         c.setFont("Helvetica", 6.8)
         c.setFillColor(colors.HexColor(MUTED_TEXT_HEX))
         c.drawRightString(

@@ -38,6 +38,7 @@ from app.services.qr_service import (
     generate_qr_svg,
     generate_single_label_pdf,
     is_bot_user_agent,
+    normalize_brand_title,
 )
 
 logger = logging.getLogger("agnesflora.qr")
@@ -179,7 +180,7 @@ def _load_branding(client: Any) -> tuple[str, str]:
             or []
         )
         if rows and rows[0].get("public_title"):
-            brand_title = str(rows[0]["public_title"])[:42]
+            brand_title = normalize_brand_title(str(rows[0]["public_title"]))
     except Exception:
         pass
     return brand_title, institution

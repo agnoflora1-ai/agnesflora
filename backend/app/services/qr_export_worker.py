@@ -27,6 +27,7 @@ from app.services.qr_service import (
     build_bulk_zip,
     build_permanent_url,
     generate_a4_label_sheet_pdf,
+    normalize_brand_title,
 )
 
 logger = logging.getLogger("agnesflora.qr_export_worker")
@@ -200,7 +201,7 @@ def process_qr_export_job(
             or []
         )
         if cfg_rows and cfg_rows[0].get("public_title"):
-            brand_title = str(cfg_rows[0]["public_title"])[:42]
+            brand_title = normalize_brand_title(str(cfg_rows[0]["public_title"]))
 
     opts = LabelOptions(
         template=template,

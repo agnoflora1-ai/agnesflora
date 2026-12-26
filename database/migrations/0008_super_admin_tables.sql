@@ -69,7 +69,7 @@ ON CONFLICT (code) DO NOTHING;
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.website_configuration (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  public_title TEXT NOT NULL DEFAULT 'AgnesFlora — St. Agnes College (Autonomous)',
+  public_title TEXT NOT NULL DEFAULT 'AgnesFlora',
   homepage_announcement TEXT,
   about_content TEXT,
   contact_email TEXT,
