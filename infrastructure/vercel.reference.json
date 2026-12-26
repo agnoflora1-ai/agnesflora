@@ -1,0 +1,17 @@
+{
+  "framework": "nextjs",
+  "rootDirectory": "apps/web",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm build:packages && pnpm --filter @agnesflora/web build",
+  "outputDirectory": "apps/web/.next",
+  "environments": {
+    "development": {
+      "NEXT_PUBLIC_API_BASE_URL": "http://localhost:8000",
+      "NEXT_PUBLIC_SITE_URL": "http://localhost:3000"
+    },
+    "production": {
+      "NEXT_PUBLIC_API_BASE_URL": "https://agnesflora-api-production.onrender.com",
+      "NEXT_PUBLIC_SITE_URL": "https://agnesflora.stagnescollege.edu.in"
+    }
+  }
+}

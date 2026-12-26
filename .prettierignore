@@ -1,0 +1,9 @@
+node_modules
+.next
+dist
+build
+.expo
+android
+ios
+.venv
+pnpm-lock.yaml

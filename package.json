@@ -1,0 +1,28 @@
+{
+  "name": "agnesflora",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AgnesFlora digital botanical garden monorepo for St. Agnes College (Autonomous), Mangaluru",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @agnesflora/web dev",
+    "dev:mobile": "pnpm --filter @agnesflora/mobile start",
+    "build:web": "pnpm --filter @agnesflora/web build",
+    "build:packages": "pnpm --filter \"./packages/*\" build",
+    "typecheck": "pnpm --filter \"./packages/*\" typecheck && pnpm --filter @agnesflora/web typecheck && pnpm --filter @agnesflora/mobile typecheck",
+    "lint": "pnpm --filter @agnesflora/web lint && pnpm --filter @agnesflora/mobile lint",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "backend:dev": "backend\\.venv\\Scripts\\uvicorn.exe app.main:app --app-dir backend --reload --host 0.0.0.0 --port 8000",
+    "backend:test": "backend\\.venv\\Scripts\\pytest.exe backend/tests -v",
+    "backend:lint": "backend\\.venv\\Scripts\\ruff.exe check backend/app backend/tests"
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3"
+  }
+}

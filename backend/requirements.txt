@@ -1,0 +1,25 @@
+# Core FastAPI runtime (tested on Python 3.13)
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+pydantic==2.11.4
+email-validator==2.2.0
+pydantic-settings==2.9.1
+
+# Auth & JWT verification (supports HS256 and RS256/ES256 JWKS)
+PyJWT[crypto]==2.10.1
+
+# Supabase PostgreSQL / Auth / Storage client
+supabase==2.15.2
+httpx==0.28.1
+
+# Upstash Redis REST client
+upstash-redis==1.4.0
+
+# Utilities
+python-dotenv==1.1.0
+python-multipart==0.0.20
+
+# QR code & print-ready PDF label generation
+qrcode[pil]==8.0
+reportlab==4.3.1
+pypdf==5.4.0
