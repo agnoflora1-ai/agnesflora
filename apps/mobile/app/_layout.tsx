@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ThemeProvider, useAppTheme } from "@/theme/ThemeContext";
 import { AuthProvider } from "@/auth/AuthContext";
+import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { initializeOfflineDatabase } from "@/lib/sqlite";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -23,6 +24,7 @@ function RootNavigator() {
   return (
     <>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+      <MaintenanceBanner />
       <Stack
         screenOptions={{
           headerShown: false,

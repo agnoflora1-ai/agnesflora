@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { AppRole } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
+import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { PUBLIC_SITE_URL } from "@/lib/api";
 
 interface NavItem {
@@ -195,6 +196,7 @@ export function PortalShell({
 
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
+        <MaintenanceBanner />
         <header className="flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:hidden">
           <span className="font-display text-lg font-semibold">AgnesFlora Portal</span>
           <button

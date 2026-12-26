@@ -336,14 +336,31 @@ export const fetchAdminReleases = (token: string) =>
   apiRequest<APIResponse<Array<Record<string, unknown>>>>(API_ENDPOINTS.ADMIN_APP_RELEASES, { token });
 
 export const fetchAdminMaintenance = (token: string) =>
-  apiRequest<APIResponse<{ web_enabled: boolean; mobile_enabled: boolean; message?: string }>>(
-    API_ENDPOINTS.ADMIN_MAINTENANCE,
-    { token }
-  );
+  apiRequest<
+    APIResponse<{
+      web_enabled: boolean;
+      portal_enabled?: boolean;
+      mobile_enabled: boolean;
+      message?: string;
+      scheduled_start_at?: string | null;
+      scheduled_end_at?: string | null;
+      expected_completion_at?: string | null;
+      window_status?: string;
+      duration_minutes?: number | null;
+    }>
+  >(API_ENDPOINTS.ADMIN_MAINTENANCE, { token });
 
 export const updateAdminMaintenance = (
   token: string,
-  body: { web_enabled?: boolean; mobile_enabled?: boolean; message?: string }
+  body: {
+    web_enabled?: boolean;
+    portal_enabled?: boolean;
+    mobile_enabled?: boolean;
+    message?: string;
+    scheduled_start_at?: string | null;
+    scheduled_end_at?: string | null;
+    clear_schedule?: boolean;
+  }
 ) =>
   apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_MAINTENANCE, {
     token,

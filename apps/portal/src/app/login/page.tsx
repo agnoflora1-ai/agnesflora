@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Leaf } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
+import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 
 export default function LoginPage() {
@@ -47,7 +48,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
+    <div className="flex min-h-screen flex-col">
+      <MaintenanceBanner />
+      <div className="flex flex-1 items-center justify-center p-4">
       <div className="portal-card w-full max-w-md p-8 shadow-sm">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-forest text-ivory">
@@ -127,6 +130,7 @@ export default function LoginPage() {
         >
           Forgot Password?
         </button>
+      </div>
       </div>
     </div>
   );

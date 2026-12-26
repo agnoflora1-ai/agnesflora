@@ -28,14 +28,45 @@ interface SecurityEventItem {
   created_at: string;
 }
 
+function isoToLocalInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function localInputToIso(val: string): string | null {
+  if (!val) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function formatDurationLabel(startVal: string, endVal: string): string | null {
+  if (!startVal || !endVal) return null;
+  const s = new Date(startVal).getTime();
+  const e = new Date(endVal).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return null;
+  const mins = Math.round((e - s) / 60000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
 export default function AdminOperationsPage() {
   const { accessToken } = useAuth();
   const [health, setHealth] = useState<HealthItem[]>([]);
   const [releases, setReleases] = useState<Array<Record<string, unknown>>>([]);
   const [events, setEvents] = useState<SecurityEventItem[]>([]);
   const [webMaint, setWebMaint] = useState(false);
+  const [portalMaint, setPortalMaint] = useState(false);
   const [mobileMaint, setMobileMaint] = useState(false);
   const [maintMsg, setMaintMsg] = useState("");
+  const [schedStart, setSchedStart] = useState("");
+  const [schedEnd, setSchedEnd] = useState("");
+  const [windowStatus, setWindowStatus] = useState("INACTIVE");
   const [loading, setLoading] = useState(true);
   const [savingMaint, setSavingMaint] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +87,12 @@ export default function AdminOperationsPage() {
       setReleases(r.data);
       setEvents(e.data);
       setWebMaint(Boolean(m.data.web_enabled));
+      setPortalMaint(Boolean(m.data.portal_enabled));
       setMobileMaint(Boolean(m.data.mobile_enabled));
       setMaintMsg(m.data.message ?? "");
+      setSchedStart(isoToLocalInput(m.data.scheduled_start_at));
+      setSchedEnd(isoToLocalInput(m.data.scheduled_end_at ?? m.data.expected_completion_at));
+      setWindowStatus(m.data.window_status ?? "INACTIVE");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load operations telemetry.");
     } finally {
@@ -69,19 +104,38 @@ export default function AdminOperationsPage() {
     void load();
   }, [load]);
 
+  const applyDurationPreset = (minutes: number) => {
+    const startDate = schedStart ? new Date(schedStart) : new Date();
+    const base = Number.isNaN(startDate.getTime()) ? new Date() : startDate;
+    const endDate = new Date(base.getTime() + minutes * 60_000);
+    if (!schedStart) setSchedStart(isoToLocalInput(base.toISOString()));
+    setSchedEnd(isoToLocalInput(endDate.toISOString()));
+  };
+
   const handleSaveMaintenance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accessToken) return;
     setSavingMaint(true);
     setError(null);
     setNotice(null);
+    const startIso = localInputToIso(schedStart);
+    const endIso = localInputToIso(schedEnd);
+    if (startIso && endIso && new Date(endIso) <= new Date(startIso)) {
+      setError("Scheduled end time must be after the start time.");
+      setSavingMaint(false);
+      return;
+    }
     try {
       await updateAdminMaintenance(accessToken, {
         web_enabled: webMaint,
+        portal_enabled: portalMaint,
         mobile_enabled: mobileMaint,
         message: maintMsg.trim() || undefined,
+        scheduled_start_at: startIso,
+        scheduled_end_at: endIso,
+        clear_schedule: !startIso && !endIso,
       });
-      setNotice("Maintenance mode settings saved and logged to security events.");
+      setNotice("Maintenance mode & schedule saved. Active banners update within 60 seconds.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update maintenance settings.");
@@ -90,6 +144,8 @@ export default function AdminOperationsPage() {
     }
   };
 
+  const durationLabel = formatDurationLabel(schedStart, schedEnd);
+
   return (
     <PortalShell allowedRoles={["SUPER_ADMIN"]}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -97,7 +153,7 @@ export default function AdminOperationsPage() {
           <h1 className="font-display text-4xl font-semibold">System Health &amp; APK Releases</h1>
           <p className="text-sm text-[var(--text-secondary)]">
             Monitor backend services, review Android APK releases, inspect security events, and
-            toggle maintenance banners.
+            schedule maintenance banners across Web, Portal, and Mobile.
           </p>
         </div>
         <button
@@ -150,9 +206,20 @@ export default function AdminOperationsPage() {
 
           {/* Maintenance Mode */}
           <section className="portal-card p-6">
-            <h2 className="font-display text-2xl font-semibold">Maintenance Mode</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-2xl font-semibold">Maintenance Mode</h2>
+              <div className="flex items-center gap-2">
+                {durationLabel && (
+                  <span className="rounded-full border border-[var(--border)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
+                    Duration: {durationLabel}
+                  </span>
+                )}
+                <StatusBadge status={windowStatus === "INACTIVE" ? "DRAFT" : windowStatus} />
+              </div>
+            </div>
+
             <form onSubmit={(e) => void handleSaveMaintenance(e)} className="mt-4 space-y-4">
-              <div className="flex flex-wrap gap-6">
+              <div className="flex flex-wrap gap-x-6 gap-y-2.5">
                 <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                   <input
                     type="checkbox"
@@ -160,7 +227,16 @@ export default function AdminOperationsPage() {
                     onChange={(e) => setWebMaint(e.target.checked)}
                     className="h-4 w-4 accent-forest"
                   />
-                  Public Website Maintenance Banner
+                  Public Website
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={portalMaint}
+                    onChange={(e) => setPortalMaint(e.target.checked)}
+                    className="h-4 w-4 accent-forest"
+                  />
+                  Web Portal
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                   <input
@@ -169,14 +245,71 @@ export default function AdminOperationsPage() {
                     onChange={(e) => setMobileMaint(e.target.checked)}
                     className="h-4 w-4 accent-forest"
                   />
-                  Android App Maintenance Banner
+                  Android App
                 </label>
               </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                    Scheduled From (local time, optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={schedStart}
+                    onChange={(e) => setSchedStart(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                    Scheduled To (local time, optional)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={schedEnd}
+                    onChange={(e) => setSchedEnd(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[var(--text-muted)]">Quick duration:</span>
+                {[
+                  { label: "30 min", mins: 30 },
+                  { label: "1 hr", mins: 60 },
+                  { label: "2 hr", mins: 120 },
+                  { label: "4 hr", mins: 240 },
+                ].map((p) => (
+                  <button
+                    key={p.mins}
+                    type="button"
+                    onClick={() => applyDurationPreset(p.mins)}
+                    className="rounded-full border border-[var(--border)] px-3 py-1 font-semibold hover:bg-[var(--surface-elevated)]"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+                {(schedStart || schedEnd) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSchedStart("");
+                      setSchedEnd("");
+                    }}
+                    className="rounded-full border border-red-500/30 px-3 py-1 font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-300"
+                  >
+                    Clear Schedule
+                  </button>
+                )}
+              </div>
+
               <input
                 type="text"
                 value={maintMsg}
                 onChange={(e) => setMaintMsg(e.target.value)}
-                placeholder="Banner message shown to visitors and mobile users (min 4 chars)..."
+                placeholder="Banner message shown to visitors and users (min 4 chars)..."
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-sm"
               />
               <button

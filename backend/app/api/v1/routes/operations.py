@@ -45,9 +45,66 @@ class RolloutUpdateRequest(BaseModel):
 
 class MaintenancePatchRequest(BaseModel):
     web_enabled: bool | None = None
+    portal_enabled: bool | None = None
     mobile_enabled: bool | None = None
     message: str | None = Field(default=None, min_length=4, max_length=500)
+    scheduled_start_at: str | None = None
+    scheduled_end_at: str | None = None
     expected_completion_at: str | None = None
+    clear_schedule: bool = False
+
+
+def _parse_iso_dt(value: Any) -> datetime | None:
+    if not value or not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+    except ValueError:
+        return None
+
+
+def _compute_maintenance_window(row: dict[str, Any]) -> dict[str, Any]:
+    """Compute live window status ('INACTIVE' | 'SCHEDULED' | 'ACTIVE' | 'ENDED') & duration."""
+    web_on = bool(row.get("web_enabled", False))
+    portal_on = bool(row.get("portal_enabled", False))
+    mobile_on = bool(row.get("mobile_enabled", False))
+    any_on = web_on or portal_on or mobile_on
+
+    start_dt = _parse_iso_dt(row.get("scheduled_start_at"))
+    end_dt = _parse_iso_dt(row.get("scheduled_end_at") or row.get("expected_completion_at"))
+    duration_minutes: int | None = None
+    if start_dt and end_dt and end_dt > start_dt:
+        duration_minutes = int(round((end_dt - start_dt).total_seconds() / 60))
+
+    now = datetime.now(UTC)
+    if not any_on:
+        window_status = "INACTIVE"
+        effective_active = False
+    elif start_dt and now < start_dt:
+        window_status = "SCHEDULED"
+        effective_active = False
+    elif end_dt and now > end_dt:
+        window_status = "ENDED"
+        effective_active = False
+    else:
+        window_status = "ACTIVE"
+        effective_active = True
+
+    return {
+        "window_status": window_status,
+        "effective_active": effective_active,
+        "duration_minutes": duration_minutes,
+        "scheduled_start_at": start_dt.isoformat() if start_dt else None,
+        "scheduled_end_at": end_dt.isoformat() if end_dt else None,
+    }
 
 
 def _log_security_event(
@@ -99,8 +156,16 @@ async def get_public_system_status() -> APIResponse[dict[str, Any]]:
         "api_version": settings.app_version,
         "environment": settings.environment,
         "web_maintenance": False,
+        "portal_maintenance": False,
         "mobile_maintenance": False,
+        "web_enabled": False,
+        "portal_enabled": False,
+        "mobile_enabled": False,
+        "window_status": "INACTIVE",
+        "duration_minutes": None,
         "message": None,
+        "scheduled_start_at": None,
+        "scheduled_end_at": None,
         "expected_completion_at": None,
     }
     if settings.is_supabase_admin_configured:
@@ -108,7 +173,7 @@ async def get_public_system_status() -> APIResponse[dict[str, Any]]:
             rows = (
                 get_supabase_admin()
                 .table("maintenance_settings")
-                .select("web_enabled, mobile_enabled, message, expected_completion_at")
+                .select("*")
                 .eq("id", 1)
                 .limit(1)
                 .execute()
@@ -116,10 +181,26 @@ async def get_public_system_status() -> APIResponse[dict[str, Any]]:
                 or []
             )
             if rows:
-                data["web_maintenance"] = bool(rows[0].get("web_enabled", False))
-                data["mobile_maintenance"] = bool(rows[0].get("mobile_enabled", False))
-                data["message"] = rows[0].get("message")
-                data["expected_completion_at"] = rows[0].get("expected_completion_at")
+                row = rows[0]
+                win = _compute_maintenance_window(row)
+                show_banner = win["window_status"] in ("ACTIVE", "SCHEDULED")
+                web_on = bool(row.get("web_enabled", False))
+                portal_on = bool(row.get("portal_enabled", False))
+                mobile_on = bool(row.get("mobile_enabled", False))
+                data["web_enabled"] = web_on
+                data["portal_enabled"] = portal_on
+                data["mobile_enabled"] = mobile_on
+                data["web_maintenance"] = web_on and show_banner
+                data["portal_maintenance"] = portal_on and show_banner
+                data["mobile_maintenance"] = mobile_on and show_banner
+                data["window_status"] = win["window_status"]
+                data["duration_minutes"] = win["duration_minutes"]
+                data["message"] = row.get("message")
+                data["scheduled_start_at"] = win["scheduled_start_at"]
+                data["scheduled_end_at"] = win["scheduled_end_at"]
+                data["expected_completion_at"] = (
+                    win["scheduled_end_at"] or row.get("expected_completion_at")
+                )
     return APIResponse(data=data)
 
 
@@ -141,9 +222,18 @@ async def admin_get_maintenance(
         .data
         or []
     )
-    return APIResponse(
-        data=rows[0] if rows else {"id": 1, "web_enabled": False, "mobile_enabled": False}
+    row = (
+        dict(rows[0])
+        if rows
+        else {"id": 1, "web_enabled": False, "portal_enabled": False, "mobile_enabled": False}
     )
+    row.setdefault("portal_enabled", False)
+    win = _compute_maintenance_window(row)
+    row["window_status"] = win["window_status"]
+    row["duration_minutes"] = win["duration_minutes"]
+    if not row.get("scheduled_end_at") and row.get("expected_completion_at"):
+        row["scheduled_end_at"] = row.get("expected_completion_at")
+    return APIResponse(data=row)
 
 
 @router.patch(
@@ -160,20 +250,74 @@ async def admin_update_maintenance(
         "updated_by": admin.user_id,
         "updated_at": datetime.now(UTC).isoformat(),
     }
-    for k, v in body.model_dump(exclude_none=True).items():
-        updates[k] = v
-    res = client.table("maintenance_settings").update(updates).eq("id", 1).execute().data or []
+    raw_updates = body.model_dump(exclude_none=True, exclude={"clear_schedule"})
+    updates.update(raw_updates)
+
+    if body.clear_schedule:
+        updates["scheduled_start_at"] = None
+        updates["scheduled_end_at"] = None
+        updates["expected_completion_at"] = None
+    else:
+        start_dt = _parse_iso_dt(updates.get("scheduled_start_at"))
+        end_dt = _parse_iso_dt(
+            updates.get("scheduled_end_at") or updates.get("expected_completion_at")
+        )
+        if updates.get("scheduled_start_at") is not None and start_dt is None:
+            raise AppError(
+                code="INVALID_SCHEDULE",
+                message="scheduled_start_at must be a valid ISO timestamp.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if updates.get("scheduled_end_at") is not None and end_dt is None:
+            raise AppError(
+                code="INVALID_SCHEDULE",
+                message="scheduled_end_at must be a valid ISO timestamp.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if start_dt and end_dt and end_dt <= start_dt:
+            raise AppError(
+                code="INVALID_SCHEDULE_WINDOW",
+                message="Maintenance end time must be after start time.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if start_dt:
+            updates["scheduled_start_at"] = start_dt.isoformat()
+        if end_dt:
+            updates["scheduled_end_at"] = end_dt.isoformat()
+            updates["expected_completion_at"] = end_dt.isoformat()
+
+    try:
+        res = client.table("maintenance_settings").update(updates).eq("id", 1).execute().data or []
+    except Exception as exc:
+        # Clear actionable error if migration 0013 has not yet been applied in Supabase
+        err_text = str(exc)
+        if "portal_enabled" in err_text or "scheduled_start_at" in err_text:
+            raise AppError(
+                code="MIGRATION_REQUIRED",
+                message=(
+                    "Run database/migrations/0013_maintenance_scheduling.sql in Supabase SQL "
+                    "Editor to enable portal_enabled and scheduled maintenance windows."
+                ),
+                status_code=status.HTTP_409_CONFLICT,
+            ) from exc
+        raise
+
+    row = dict(res[0]) if res else updates
+    win = _compute_maintenance_window(row)
+    row["window_status"] = win["window_status"]
+    row["duration_minutes"] = win["duration_minutes"]
+    any_enabled = bool(
+        updates.get("web_enabled") or updates.get("portal_enabled") or updates.get("mobile_enabled")
+    )
     _log_security_event(
         client,
         actor=admin,
         event_type="MAINTENANCE_UPDATED",
-        severity="WARNING"
-        if updates.get("web_enabled") or updates.get("mobile_enabled")
-        else "INFO",
+        severity="WARNING" if any_enabled else "INFO",
         target_id="1",
         metadata=updates,
     )
-    return APIResponse(data=res[0] if res else updates)
+    return APIResponse(data=row)
 
 
 # =============================================================================

@@ -4,6 +4,7 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { PLATFORM_IDENTITY } from "@agnesflora/constants";
 import { SITE_URL } from "@/lib/api";
 
@@ -102,6 +103,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             Skip to content
           </a>
           <div className="flex min-h-screen flex-col">
+            <MaintenanceBanner />
             <Navbar />
             <main id="main-content" className="flex-1">
               {children}
