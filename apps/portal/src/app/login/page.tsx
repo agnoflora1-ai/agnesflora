@@ -39,7 +39,12 @@ export default function LoginPage() {
     setErr(null);
     setMsg(null);
     try {
-      const { error } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(email.trim());
+      const redirectTo =
+        typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
+      const { error } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo ? { redirectTo } : undefined
+      );
       if (error) throw error;
       setMsg("Password reset instructions sent if the account exists.");
     } catch (error) {

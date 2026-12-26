@@ -12,6 +12,8 @@ interface AuthContextValue {
   profile: UserProfile | null;
   accessToken: string | null;
   error: string | null;
+  isRecoveryFlow: boolean;
+  clearRecoveryFlow: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -24,6 +26,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isRecoveryFlow, setIsRecoveryFlow] = useState(false);
+
+  const clearRecoveryFlow = useCallback(() => setIsRecoveryFlow(false), []);
 
   const verifyWithBackend = useCallback(async (token: string) => {
     try {
@@ -62,7 +67,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsRecoveryFlow(true);
+      }
       if (session?.access_token) {
         void verifyWithBackend(session.access_token);
       } else {
@@ -97,6 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAccessToken(null);
     setStatus("UNAUTHENTICATED");
     setError(null);
+    setIsRecoveryFlow(false);
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -105,7 +114,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ status, profile, accessToken, error, signIn, signOut, refreshProfile }}
+      value={{
+        status,
+        profile,
+        accessToken,
+        error,
+        isRecoveryFlow,
+        clearRecoveryFlow,
+        signIn,
+        signOut,
+        refreshProfile,
+      }}
     >
       {children}
     </AuthContext.Provider>

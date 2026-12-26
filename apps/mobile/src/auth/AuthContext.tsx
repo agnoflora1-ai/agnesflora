@@ -201,7 +201,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) {
       return { ok: false, error: "Supabase Auth is not configured in this environment." };
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    const portalUrl = (process.env.EXPO_PUBLIC_PORTAL_URL ?? "").replace(/\/$/, "");
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email,
+      portalUrl ? { redirectTo: `${portalUrl}/reset-password` } : undefined
+    );
     if (error) return { ok: false, error: error.message };
     return { ok: true };
   };
