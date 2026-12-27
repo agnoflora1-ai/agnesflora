@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bookmark, Leaf, Menu, Moon, Scale, Search, Sun, X } from "lucide-react";
+import { Bookmark, ExternalLink, Leaf, Menu, Moon, Scale, Search, Sun, X } from "lucide-react";
 import { useTheme } from "./Providers";
 import { getCompareList, getFavorites, getVisited, subscribeNotebook } from "@/lib/notebook";
 
@@ -77,6 +77,15 @@ export function Navbar() {
               </Link>
             );
           })}
+          <a
+            href="https://agnesflora.betteruptime.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-emeraldBrand"
+          >
+            AgnesFlora Status
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
         </nav>
 
         <div className="flex items-center gap-1.5">
@@ -174,6 +183,16 @@ export function Navbar() {
                   </Link>
                 );
               })}
+              <a
+                href="https://agnesflora.betteruptime.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-emeraldBrand"
+              >
+                <span>AgnesFlora Status</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
               <Link
                 href="/compare"
                 onClick={() => setMenuOpen(false)}
