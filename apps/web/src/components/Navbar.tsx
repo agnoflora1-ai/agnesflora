@@ -4,7 +4,18 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bookmark, ExternalLink, Leaf, Menu, Moon, Scale, Search, Sun, X } from "lucide-react";
+import {
+  Bookmark,
+  ChevronDown,
+  ExternalLink,
+  Leaf,
+  Menu,
+  Moon,
+  Scale,
+  Search,
+  Sun,
+  X,
+} from "lucide-react";
 import { useTheme } from "./Providers";
 import { getCompareList, getFavorites, getVisited, subscribeNotebook } from "@/lib/notebook";
 
@@ -22,6 +33,7 @@ export function Navbar() {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [compareCount, setCompareCount] = useState(0);
   const [notebookCount, setNotebookCount] = useState(0);
 
@@ -60,7 +72,7 @@ export function Navbar() {
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary navigation">
-          {NAV_LINKS.map((link) => {
+          {NAV_LINKS.filter((link) => link.href !== "/quiz").map((link) => {
             const active =
               link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
             return (
@@ -77,15 +89,75 @@ export function Navbar() {
               </Link>
             );
           })}
-          <a
-            href="https://agnesflora.betteruptime.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-emeraldBrand"
+          <div
+            className="relative"
+            onMouseEnter={() => setMoreOpen(true)}
+            onMouseLeave={() => setMoreOpen(false)}
+            onFocus={() => setMoreOpen(true)}
+            onBlur={(event) => {
+              if (
+                !(
+                  event.relatedTarget instanceof Node &&
+                  event.currentTarget.contains(event.relatedTarget)
+                )
+              ) {
+                setMoreOpen(false);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setMoreOpen(false);
+                event.currentTarget.querySelector("button")?.focus();
+              }
+            }}
           >
-            AgnesFlora Status
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              aria-controls="nav-more-menu"
+              onClick={() => setMoreOpen(true)}
+              className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emeraldBrand ${
+                moreOpen || pathname.startsWith("/quiz")
+                  ? "bg-forest text-ivory dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                  : "text-[var(--text-secondary)] hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)]"
+              }`}
+            >
+              More
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+            </button>
+            {moreOpen && (
+              <div
+                className="absolute right-0 top-full z-50 min-w-48 pt-2"
+              >
+                <div
+                  id="nav-more-menu"
+                  className="glass-panel rounded-2xl p-2 shadow-glass dark:shadow-glassDark"
+                >
+                  <Link
+                    href="/quiz"
+                    onClick={() => setMoreOpen(false)}
+                    className={`block rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                      pathname.startsWith("/quiz")
+                        ? "bg-forest text-ivory dark:bg-emeraldBrand-dark dark:text-forest-deep"
+                        : "text-[var(--text-secondary)] hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Quiz
+                  </Link>
+                  <a
+                    href="https://agnesflora.betteruptime.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-emeraldBrand/10 hover:text-[var(--text-primary)]"
+                  >
+                    AgnesFlora Status
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
         </nav>
 
         <div className="flex items-center gap-1.5">
