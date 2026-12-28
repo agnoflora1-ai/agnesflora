@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { cancelLoadTest, createLoadTest, fetchLoadTests } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
@@ -20,16 +20,16 @@ export default function LoadTestingPage() {
     max_request_count: 300,
   });
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!accessToken) return;
     try {
       setRuns((await fetchLoadTests(accessToken)).data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load test history.");
     }
-  };
+  }, [accessToken]);
 
-  useEffect(() => { if (accessToken) void load(); }, [accessToken]);
+  useEffect(() => { if (accessToken) void load(); }, [accessToken, load]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();

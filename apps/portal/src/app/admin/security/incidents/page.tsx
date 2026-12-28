@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
@@ -14,7 +14,7 @@ export default function SecurityIncidentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!accessToken) return;
     setLoading(true);
     setError(null);
@@ -25,9 +25,9 @@ export default function SecurityIncidentsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, severity, statusFilter]);
 
-  useEffect(() => { void load(); }, [accessToken, severity, statusFilter]);
+  useEffect(() => { void load(); }, [load]);
 
   const act = async (id: string, action: "ack" | "resolve") => {
     if (!accessToken) return;

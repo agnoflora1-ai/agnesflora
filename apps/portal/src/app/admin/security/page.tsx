@@ -1,20 +1,38 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, RefreshCw, ShieldAlert } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { PortalShell } from "@/components/PortalShell";
 import { fetchBlockedIPs, fetchSecurityOverview } from "@/lib/api";
 
+interface SecurityOverviewData {
+  overall_status?: string;
+  source?: string;
+  collected_at?: string;
+  active_security_incidents?: number;
+  frontend_availability?: string;
+  backend_availability?: string;
+  database?: { status?: string };
+  redis?: { status?: string };
+  resources?: {
+    cpu_percent?: number | null;
+    ram_percent?: number | null;
+    process_ram_mb?: number | null;
+    available_ram_mb?: number | null;
+    disk_percent?: number | null;
+  };
+}
+
 export default function SecurityCentrePage() {
   const { accessToken } = useAuth();
-  const [data, setData] = useState<Record<string, any> | null>(null);
+  const [data, setData] = useState<SecurityOverviewData | null>(null);
   const [blocked, setBlocked] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!accessToken) return;
     setLoading(true);
     setError(null);
@@ -23,19 +41,18 @@ export default function SecurityCentrePage() {
         fetchSecurityOverview(accessToken),
         fetchBlockedIPs(accessToken),
       ]);
-      setData(overview.data);
+      setData(overview.data as SecurityOverviewData);
       setBlocked(blocks.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load security telemetry.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken]);
+  }, [load]);
 
   const resources = (data?.resources ?? {}) as Record<string, unknown>;
   const metrics = [
