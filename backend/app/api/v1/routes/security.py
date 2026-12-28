@@ -126,7 +126,7 @@ def _dispatch_load_test_job(settings: Settings, job_id: str) -> None:
         )
     except httpx.HTTPError as exc:
         raise RuntimeError("Could not contact GitHub Actions to dispatch the worker.") from exc
-    if response.status_code != status.HTTP_204_NO_CONTENT:
+    if not 200 <= response.status_code < 300:
         raise RuntimeError(
             f"GitHub Actions workflow dispatch returned HTTP {response.status_code}."
         )

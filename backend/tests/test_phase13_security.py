@@ -83,8 +83,10 @@ def test_github_actions_runner_requires_repository_dispatch_configuration() -> N
     ) is False
 
 
-def test_github_actions_dispatch_uses_job_id_as_workflow_input(
+@pytest.mark.parametrize("response_status", [200, 201, 202, 204])
+def test_github_actions_dispatch_accepts_success_and_uses_job_id_input(
     monkeypatch: pytest.MonkeyPatch,
+    response_status: int,
 ) -> None:
     settings = Settings(
         load_test_github_repository="agnoflora1-ai/agnesflora",
@@ -95,7 +97,7 @@ def test_github_actions_dispatch_uses_job_id_as_workflow_input(
     def fake_post(url: str, **kwargs: object) -> object:
         captured["url"] = url
         captured.update(kwargs)
-        return type("Response", (), {"status_code": 204})()
+        return type("Response", (), {"status_code": response_status})()
 
     monkeypatch.setattr("app.api.v1.routes.security.httpx.post", fake_post)
     _dispatch_load_test_job(settings, "authorized-job-id")
