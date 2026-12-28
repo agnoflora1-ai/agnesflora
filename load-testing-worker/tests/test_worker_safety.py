@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import socket
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.config import WorkerSettings
+from app.engines.results_processor import read_result_file
+from app.engines import test_scenarios
+from app.security.execution_limits import LoadTestJob
+from app.security.target_allowlist import resolve_staging_target
+
+
+def worker_settings() -> WorkerSettings:
+    return WorkerSettings(
+        orchestrator_url="https://control.example.com",
+        worker_token="x" * 40,
+        redis_url="https://redis.example.com",
+        redis_token="redis-token",
+        worker_id="test-worker",
+        staging_api_url="https://staging-api.example.com",
+        staging_web_url="",
+        cpu_limit_percent=85,
+        memory_limit_mb=384,
+    )
+
+
+def recovery_job() -> LoadTestJob:
+    return LoadTestJob(
+        id="job-1",
+        environment_id="staging-api",
+        profile="RECOVERY",
+        scenario="HEALTH",
+        virtual_users=2,
+        duration_seconds=30,
+        ramp_up_seconds=5,
+        request_rate=1,
+        max_request_count=20,
+    )
+
+
+def test_job_rejects_profile_budget_overrun() -> None:
+    job = LoadTestJob(
+        id="job-1",
+        environment_id="staging-api",
+        profile="SMOKE",
+        scenario="HEALTH",
+        virtual_users=3,
+        duration_seconds=10,
+        ramp_up_seconds=2,
+        request_rate=1,
+        max_request_count=10,
+    )
+    with pytest.raises(ValueError, match="profile"):
+        job.validate()
+
+
+def test_recovery_requires_health_scenario_and_probe_budget() -> None:
+    job = recovery_job()
+    job.validate()
+    invalid = LoadTestJob(
+        **{**job.__dict__, "scenario": "PUBLIC_READ_ONLY"}
+    )
+    with pytest.raises(ValueError, match="Recovery"):
+        invalid.validate()
+
+
+def test_worker_rejects_non_staging_environment_without_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_dns(*_args: object, **_kwargs: object) -> list[object]:
+        raise AssertionError("DNS must not be used for an unknown environment.")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail_dns)
+    with pytest.raises(ValueError, match="not configured"):
+        resolve_staging_target("production", worker_settings())
+
+
+def test_worker_rejects_private_staging_dns_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))],
+    )
+    with pytest.raises(ValueError, match="non-public"):
+        resolve_staging_target("staging-api", worker_settings())
+
+
+def test_worker_accepts_resolved_public_staging_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+    )
+    assert resolve_staging_target("staging-api", worker_settings()) == "https://staging-api.example.com"
+
+
+def test_worker_rejects_request_count_above_rate_duration_budget() -> None:
+    job = LoadTestJob(
+        id="job-1",
+        environment_id="staging-api",
+        profile="NORMAL",
+        scenario="HEALTH",
+        virtual_users=2,
+        duration_seconds=10,
+        ramp_up_seconds=2,
+        request_rate=1,
+        max_request_count=20,
+    )
+    with pytest.raises(ValueError, match="rate-duration"):
+        job.validate()
+
+
+def test_worker_rejects_malformed_orchestrator_url() -> None:
+    settings = WorkerSettings(
+        **{**worker_settings().__dict__, "orchestrator_url": "https://"}
+    )
+    with pytest.raises(ValueError, match="ORCHESTRATOR_URL"):
+        settings.validate()
+
+
+def test_result_processor_requires_measured_fields(tmp_path: Path) -> None:
+    result_path = tmp_path / "metrics.json"
+    result_path.write_text('{"total_requests": 1}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="missing required measurements"):
+        read_result_file(result_path)
+
+
+def test_locust_request_counter_stops_at_authorized_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(test_scenarios, "_request_limit", 2)
+    monkeypatch.setattr(test_scenarios, "_request_rate", 1000000)
+    monkeypatch.setattr(test_scenarios, "_total_requests", 0)
+    monkeypatch.setattr(test_scenarios, "_next_request_at", 0.0)
+    monkeypatch.setattr(test_scenarios, "_runner", None)
+    monkeypatch.setattr(test_scenarios, "_progress_path", tmp_path / "progress.json")
+    assert test_scenarios._reserve_request() is True
+    assert test_scenarios._reserve_request() is True
+    assert test_scenarios._reserve_request() is False
+    assert test_scenarios._total_requests == 2
+
+
+def test_locust_results_match_backend_measurement_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    metrics_path = tmp_path / "metrics.json"
+    monkeypatch.setattr(test_scenarios, "_metrics_path", metrics_path)
+    monkeypatch.setattr(test_scenarios, "_progress_path", tmp_path / "progress.json")
+    monkeypatch.setattr(test_scenarios, "_total_requests", 4)
+    monkeypatch.setattr(test_scenarios, "_failed_requests", 1)
+    total = SimpleNamespace(
+        last_request_timestamp=12.0,
+        start_time=10.0,
+        num_requests=4,
+        num_failures=1,
+        total_rps=1.5,
+        get_response_time_percentile=lambda _percentile: 25.0,
+    )
+    test_scenarios.write_metrics(SimpleNamespace(stats=SimpleNamespace(total=total)))
+    result = read_result_file(metrics_path)
+    assert result["total_requests"] == 4
+    assert result["duration_seconds"] == 2.0
+    assert result["recovery_time_seconds"] is None

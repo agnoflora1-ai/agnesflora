@@ -1,0 +1,4 @@
+locust==2.37.5
+upstash-redis==1.4.0
+httpx==0.28.1
+psutil==7.0.0

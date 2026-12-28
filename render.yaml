@@ -39,6 +39,14 @@ services:
         value: "16777216"
       - key: TRUSTED_PROXY_IPS
         sync: false
+      - key: LOAD_TESTING_ENABLED
+        value: "false"
+      - key: LOAD_TEST_WORKER_TOKEN
+        sync: false
+      - key: LOAD_TEST_STAGING_API_URL
+        sync: false
+      - key: LOAD_TEST_STAGING_WEB_URL
+        sync: false
 
   - type: web
     name: agnesflora-api-staging

@@ -3,8 +3,10 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.security import AuthenticatedUser
+from app.api.v1.routes.security import LoadTestRequest, _is_staging_origin
+from app.core.config import Settings
 from app.core.redis import CacheService
+from app.core.security import AuthenticatedUser
 from tests.conftest import make_hs256_token
 
 
@@ -13,11 +15,15 @@ def test_security_overview_requires_super_admin(client: TestClient) -> None:
     assert response.status_code == 401
 
 
-def test_security_overview_denies_student(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_security_overview_denies_student(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     token = make_hs256_token(sub="phase13-student")
 
     def fake_profile(user_id: str, token_exp: int | None = None) -> AuthenticatedUser:
-        return AuthenticatedUser(user_id=user_id, email="student@example.com", full_name="Student", role="STUDENT")
+        return AuthenticatedUser(
+            user_id=user_id, email="student@example.com", full_name="Student", role="STUDENT"
+        )
 
     monkeypatch.setattr("app.core.security.load_authoritative_profile", fake_profile)
     response = client.get(
@@ -27,27 +33,84 @@ def test_security_overview_denies_student(client: TestClient, monkeypatch: pytes
     assert response.status_code == 403
 
 
-def test_load_test_rejects_production_target(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_load_test_rejects_arbitrary_target_url(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     token = make_hs256_token(sub="phase13-admin")
 
     def fake_profile(user_id: str, token_exp: int | None = None) -> AuthenticatedUser:
-        return AuthenticatedUser(user_id=user_id, email="admin@example.com", full_name="Admin", role="SUPER_ADMIN")
+        return AuthenticatedUser(
+            user_id=user_id, email="admin@example.com", full_name="Admin", role="SUPER_ADMIN"
+        )
 
     monkeypatch.setattr("app.core.security.load_authoritative_profile", fake_profile)
     response = client.post(
         "/api/v1/admin/security/load-tests",
         headers={"Authorization": f"Bearer {token}"},
         json={
+            "environment_id": "staging-api",
             "target_url": "https://agnesflora.example.com/api/v1/health",
             "profile": "SMOKE",
-            "virtual_users": 5,
-            "duration_seconds": 30,
-            "ramp_up_seconds": 10,
-            "request_rate": 5,
-            "max_request_count": 300,
         },
     )
-    assert response.status_code == 403
+    assert response.status_code == 422
+
+
+def test_load_test_defaults_fit_smoke_budget() -> None:
+    request = LoadTestRequest(environment_id="staging-api")
+    assert request.profile == "SMOKE"
+    assert request.max_request_count <= request.request_rate * request.duration_seconds
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://agnesflora.example.com",
+        "http://staging-api.example.com",
+        "https://staging-api.example.com/admin",
+        "https://user:pass@staging-api.example.com",
+    ],
+)
+def test_staging_target_must_be_https_credential_free_origin(target: str) -> None:
+    assert _is_staging_origin(target) is False
+
+
+def test_recovery_profile_is_health_only_for_api() -> None:
+    with pytest.raises(ValueError, match="Recovery"):
+        LoadTestRequest(
+            environment_id="staging-api",
+            profile="RECOVERY",
+            scenario="PUBLIC_READ_ONLY",
+            virtual_users=2,
+            request_rate=1,
+            duration_seconds=30,
+            ramp_up_seconds=5,
+            max_request_count=20,
+        )
+
+
+def test_load_test_creation_is_disabled_by_default(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = make_hs256_token(sub="phase13-admin")
+
+    def fake_profile(user_id: str, token_exp: int | None = None) -> AuthenticatedUser:
+        return AuthenticatedUser(
+            user_id=user_id, email="admin@example.com", full_name="Admin", role="SUPER_ADMIN"
+        )
+
+    monkeypatch.setattr("app.core.security.load_authoritative_profile", fake_profile)
+    monkeypatch.setattr(
+        "app.api.v1.routes.security.get_settings",
+        lambda: Settings(load_testing_enabled=False),
+    )
+    response = client.post(
+        "/api/v1/admin/security/load-tests",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"environment_id": "staging-api"},
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "LOAD_TESTING_DISABLED"
 
 
 def test_redis_unavailable_uses_bounded_local_fallback() -> None:

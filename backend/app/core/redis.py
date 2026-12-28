@@ -212,6 +212,98 @@ class CacheService:
             logger.warning("Redis ping failed: %s", exc)
             return {"status": "error", "write_ok": False, "detail": str(exc)}
 
+    @staticmethod
+    def _load_test_key(suffix: str) -> str:
+        return f"agnesflora:load-tests:{suffix}"
+
+    def enqueue_load_test(self, job_id: str) -> None:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for load-test job queuing.")
+        self._client.lpush(self._load_test_key("queue"), job_id)
+
+    def claim_load_test(self) -> str | None:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for load-test job queuing.")
+        value = self._client.rpoplpush(
+            self._load_test_key("queue"),
+            self._load_test_key("processing"),
+        )
+        return str(value) if value is not None else None
+
+    def finish_load_test_queue_item(self, job_id: str) -> None:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for load-test job queuing.")
+        self._client.lrem(self._load_test_key("processing"), 1, job_id)
+
+    def load_test_queue_size(self) -> int:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for load-test job queuing.")
+        return int(self._client.llen(self._load_test_key("queue")))
+
+    def set_load_test_cancellation(self, job_id: str, reason: str) -> None:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required to propagate cancellation.")
+        self._client.set(
+            self._load_test_key(f"cancel:{job_id}"),
+            reason[:200],
+            ex=3600,
+        )
+
+    def is_load_test_cancelled(self, job_id: str) -> bool:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required to check cancellation.")
+        return self._client.get(self._load_test_key(f"cancel:{job_id}")) is not None
+
+    def set_load_test_worker_heartbeat(self, payload: dict[str, Any]) -> None:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for worker heartbeats.")
+        self._client.set(
+            self._load_test_key("worker"),
+            json.dumps(payload),
+            ex=60,
+        )
+
+    def get_load_test_worker_heartbeat(self) -> dict[str, Any] | None:
+        if self._client is None:
+            return None
+        try:
+            value = self._client.get(self._load_test_key("worker"))
+            if not value:
+                return None
+            return json.loads(value) if isinstance(value, str) else value
+        except Exception as exc:
+            logger.warning("Load-test worker heartbeat read failed: %s", exc)
+            return None
+
+    def acquire_load_test_worker_lease(self, owner: str, ttl_seconds: int = 30) -> bool:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for worker leases.")
+        return bool(self._client.set(
+            self._load_test_key("worker-lock"),
+            owner,
+            nx=True,
+            ex=ttl_seconds,
+        ))
+
+    def refresh_load_test_worker_lease(self, owner: str, ttl_seconds: int = 30) -> bool:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for worker leases.")
+        result = self._client.eval(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end",
+            [self._load_test_key("worker-lock")],
+            [owner, str(ttl_seconds)],
+        )
+        return bool(result)
+
+    def release_load_test_worker_lease(self, owner: str) -> None:
+        if self._client is None:
+            return
+        self._client.eval(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+            [self._load_test_key("worker-lock")],
+            [owner],
+        )
+
 
 def get_cache_service() -> CacheService:
     return CacheService(_build_redis_client())

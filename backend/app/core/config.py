@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     upstash_redis_rest_url: str | None = None
     upstash_redis_rest_token: str | None = None
 
+    # Isolated staging load-test worker (disabled until explicitly configured).
+    load_testing_enabled: bool = False
+    load_test_worker_token: str | None = None
+    load_test_staging_api_url: str | None = None
+    load_test_staging_web_url: str | None = None
+
     # Cache TTLs
     cache_default_ttl_seconds: int = Field(default=300, ge=1)
     cache_homepage_ttl_seconds: int = Field(default=300, ge=1)

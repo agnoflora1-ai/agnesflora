@@ -401,16 +401,39 @@ export const fetchLoadTests = (token: string) =>
     { token }
   );
 
+export const fetchLoadTestEnvironments = (token: string) =>
+  apiRequest<APIResponse<Array<{ id: "staging-api" | "staging-web"; display_name: string; enabled: boolean }>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_LOAD_TEST_ENVIRONMENTS,
+    { token }
+  );
+
+export const fetchLoadTestWorkerStatus = (token: string) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_LOAD_TEST_WORKER_STATUS,
+    { token }
+  );
+
+export const fetchLoadTestResults = (token: string, id: string) =>
+  apiRequest<APIResponse<{
+    job: Record<string, unknown>;
+    result: Record<string, unknown> | null;
+  }>>(
+    API_ENDPOINTS.ADMIN_SECURITY_LOAD_TEST_RESULTS(id),
+    { token }
+  );
+
 export const createLoadTest = (
   token: string,
   body: {
-    target_url: string;
+    environment_id: "staging-api" | "staging-web";
     profile: string;
+    scenario: string;
     virtual_users: number;
     request_rate: number;
     duration_seconds: number;
     ramp_up_seconds: number;
     max_request_count: number;
+    idempotency_key: string;
   }
 ) =>
   apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_LOAD_TESTS, {

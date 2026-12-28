@@ -293,10 +293,17 @@ export const API_ENDPOINTS = {
   ADMIN_SECURITY_BLOCKED_IP_DETAIL: (id: string) =>
     `${API_V1_PREFIX}/admin/security/blocked-ips/${encodeURIComponent(id)}`,
   ADMIN_SECURITY_LOAD_TESTS: `${API_V1_PREFIX}/admin/security/load-tests`,
+  ADMIN_SECURITY_LOAD_TEST_ENVIRONMENTS: `${API_V1_PREFIX}/admin/security/environments`,
+  ADMIN_SECURITY_LOAD_TEST_WORKER_STATUS: `${API_V1_PREFIX}/admin/security/worker-status`,
+  ADMIN_SECURITY_LOAD_TEST_HISTORY: `${API_V1_PREFIX}/admin/security/history`,
+  ADMIN_SECURITY_LOAD_TEST_DETAIL: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/load-tests/${encodeURIComponent(id)}`,
   ADMIN_SECURITY_LOAD_TEST_CANCEL: (id: string) =>
     `${API_V1_PREFIX}/admin/security/load-tests/${encodeURIComponent(id)}/cancel`,
   ADMIN_SECURITY_LOAD_TEST_RESULTS: (id: string) =>
     `${API_V1_PREFIX}/admin/security/load-tests/${encodeURIComponent(id)}/results`,
+  ADMIN_SECURITY_LOAD_TEST_LOGS: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/load-tests/${encodeURIComponent(id)}/logs`,
   ADMIN_BACKUPS: `${API_V1_PREFIX}/admin/backups`,
   ADMIN_SCHEDULED_JOBS: `${API_V1_PREFIX}/admin/scheduled-jobs`,
   NOTIFICATIONS_UNREAD_COUNT: `${API_V1_PREFIX}/notifications/unread-count`,
