@@ -11,6 +11,7 @@ from app.engines.results_processor import read_result_file
 from app.engines import test_scenarios
 from app.security.execution_limits import LoadTestJob
 from app.security.target_allowlist import resolve_staging_target
+from app.storage import orchestrator
 from app.worker import job_consumer
 
 
@@ -118,6 +119,56 @@ def test_worker_rejects_malformed_orchestrator_url() -> None:
     )
     with pytest.raises(ValueError, match="ORCHESTRATOR_URL"):
         settings.validate()
+
+
+def test_orchestrator_client_uses_backend_worker_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths: list[str] = []
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, object]:
+            return {"data": {"cancelled": False, "id": "job-1"}}
+
+    class FakeClient:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def post(self, path: str, **_kwargs: object) -> FakeResponse:
+            paths.append(path)
+            return FakeResponse()
+
+        def get(self, path: str, **_kwargs: object) -> FakeResponse:
+            paths.append(path)
+            return FakeResponse()
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(orchestrator.httpx, "Client", FakeClient)
+    client = orchestrator.OrchestratorClient(
+        "https://control.example.com",
+        "x" * 40,
+        "test-worker",
+    )
+    client.claim("job-1")
+    client.heartbeat("job-1", {})
+    client.is_cancelled("job-1")
+    client.finish("job-1", "FAILED", None)
+    client.worker_heartbeat({})
+
+    assert paths == [
+        "/api/v1/admin/security/worker/jobs/job-1/claim",
+        "/api/v1/admin/security/worker/jobs/job-1/heartbeat",
+        "/api/v1/admin/security/worker/jobs/job-1/cancellation",
+        "/api/v1/admin/security/worker/jobs/job-1/finish",
+        "/api/v1/admin/security/worker/heartbeat",
+    ]
 
 
 def test_on_demand_worker_claims_only_its_dispatched_job(
