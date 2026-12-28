@@ -14,6 +14,7 @@ from app.api.v1.routes import (
     plants,
     public_discovery,
     qr,
+    security,
     student,
     teacher,
     teachers,
@@ -36,3 +37,4 @@ api_v1_router.include_router(qr.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(app_updates.router)
 api_v1_router.include_router(operations.router)
+api_v1_router.include_router(security.router)

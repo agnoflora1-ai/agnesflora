@@ -23,6 +23,7 @@ import {
   Sun,
   Users,
   X,
+  Activity,
 } from "lucide-react";
 import type { AppRole } from "@agnesflora/shared-types";
 import { useAuth } from "@/components/AuthContext";
@@ -61,6 +62,7 @@ const ROLE_NAV: Record<AppRole, NavItem[]> = {
     { href: "/admin/glossary", label: "Glossary", icon: BookOpen },
     { href: "/admin/intelligence", label: "AI & Quality", icon: Sparkles },
     { href: "/admin/operations", label: "System & APKs", icon: Settings },
+    { href: "/admin/security", label: "Security Centre", icon: Activity },
     { href: "/notifications", label: "Notifications", icon: Bell },
     { href: "/change-password", label: "Change Password", icon: KeyRound },
   ],

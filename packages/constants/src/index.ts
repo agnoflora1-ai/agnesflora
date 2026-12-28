@@ -278,6 +278,25 @@ export const API_ENDPOINTS = {
   ADMIN_SECURITY_ALERTS: `${API_V1_PREFIX}/admin/security/alerts`,
   ADMIN_SECURITY_ALERT_ACK: (id: string) =>
     `${API_V1_PREFIX}/admin/security/alerts/${encodeURIComponent(id)}/acknowledge`,
+  ADMIN_SECURITY_OVERVIEW: `${API_V1_PREFIX}/admin/security/overview`,
+  ADMIN_SECURITY_METRICS: `${API_V1_PREFIX}/admin/security/metrics`,
+  ADMIN_SECURITY_INCIDENTS: `${API_V1_PREFIX}/admin/security/incidents`,
+  ADMIN_SECURITY_INCIDENT_DETAIL: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/incidents/${encodeURIComponent(id)}`,
+  ADMIN_SECURITY_INCIDENT_ACK: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/incidents/${encodeURIComponent(id)}/acknowledge`,
+  ADMIN_SECURITY_INCIDENT_RESOLVE: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/incidents/${encodeURIComponent(id)}/resolve`,
+  ADMIN_SECURITY_INCIDENT_REOPEN: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/incidents/${encodeURIComponent(id)}/reopen`,
+  ADMIN_SECURITY_BLOCKED_IPS: `${API_V1_PREFIX}/admin/security/blocked-ips`,
+  ADMIN_SECURITY_BLOCKED_IP_DETAIL: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/blocked-ips/${encodeURIComponent(id)}`,
+  ADMIN_SECURITY_LOAD_TESTS: `${API_V1_PREFIX}/admin/security/load-tests`,
+  ADMIN_SECURITY_LOAD_TEST_CANCEL: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/load-tests/${encodeURIComponent(id)}/cancel`,
+  ADMIN_SECURITY_LOAD_TEST_RESULTS: (id: string) =>
+    `${API_V1_PREFIX}/admin/security/load-tests/${encodeURIComponent(id)}/results`,
   ADMIN_BACKUPS: `${API_V1_PREFIX}/admin/backups`,
   ADMIN_SCHEDULED_JOBS: `${API_V1_PREFIX}/admin/scheduled-jobs`,
   NOTIFICATIONS_UNREAD_COUNT: `${API_V1_PREFIX}/notifications/unread-count`,

@@ -11,6 +11,7 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.middleware.maintenance import MaintenanceLockoutMiddleware
 from app.middleware.request_context import RequestContextMiddleware
+from app.middleware.security import SecurityProtectionMiddleware
 
 
 @asynccontextmanager
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     )
 
     app.add_middleware(MaintenanceLockoutMiddleware)
+    app.add_middleware(SecurityProtectionMiddleware)
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,

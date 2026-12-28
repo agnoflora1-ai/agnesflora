@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     rate_limit_public_per_minute: int = Field(default=60, ge=1)
     rate_limit_qr_per_minute: int = Field(default=30, ge=1)
     rate_limit_auth_per_minute: int = Field(default=120, ge=1)
+    trusted_proxy_ips: str = ""
+    max_request_body_bytes: int = Field(default=16 * 1024 * 1024, ge=1024)
 
     # Telemetry privacy, QR & storage signed URLs
     qr_visitor_hash_salt: str = ""

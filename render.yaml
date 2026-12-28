@@ -35,6 +35,10 @@ services:
         generateValue: true
       - key: RATE_LIMIT_ENABLED
         value: "true"
+      - key: MAX_REQUEST_BODY_BYTES
+        value: "16777216"
+      - key: TRUSTED_PROXY_IPS
+        sync: false
 
   - type: web
     name: agnesflora-api-staging
@@ -70,3 +74,7 @@ services:
         generateValue: true
       - key: RATE_LIMIT_ENABLED
         value: "true"
+      - key: MAX_REQUEST_BODY_BYTES
+        value: "16777216"
+      - key: TRUSTED_PROXY_IPS
+        sync: false

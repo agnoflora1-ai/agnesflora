@@ -332,6 +332,99 @@ export const fetchAdminSecurityEvents = (token: string) =>
     { token }
   );
 
+export const fetchSecurityOverview = (token: string) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_OVERVIEW, { token });
+
+export const fetchSecurityMetrics = (token: string, window = "1h") =>
+  apiRequest<APIResponse<Record<string, unknown>>>(
+    `${API_ENDPOINTS.ADMIN_SECURITY_METRICS}?window=${encodeURIComponent(window)}`,
+    { token }
+  );
+
+export const fetchSecurityIncidents = (token: string, statusFilter = "", severity = "") => {
+  const params = new URLSearchParams();
+  if (statusFilter) params.set("status", statusFilter);
+  if (severity) params.set("severity", severity);
+  const query = params.toString();
+  return apiRequest<APIResponse<Array<Record<string, unknown>>>>(
+    `${API_ENDPOINTS.ADMIN_SECURITY_INCIDENTS}${query ? `?${query}` : ""}`,
+    { token }
+  );
+};
+
+export const acknowledgeSecurityIncident = (token: string, id: string, notes = "") =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_INCIDENT_ACK(id), {
+    token,
+    method: "POST",
+    body: { notes: notes || null },
+  });
+
+export const resolveSecurityIncident = (token: string, id: string, notes = "") =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_INCIDENT_RESOLVE(id), {
+    token,
+    method: "POST",
+    body: { notes: notes || null },
+  });
+
+export const reopenSecurityIncident = (token: string, id: string, notes = "") =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_INCIDENT_REOPEN(id), {
+    token,
+    method: "POST",
+    body: { notes: notes || null },
+  });
+
+export const fetchBlockedIPs = (token: string) =>
+  apiRequest<APIResponse<Array<Record<string, unknown>>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_BLOCKED_IPS,
+    { token }
+  );
+
+export const blockIP = (
+  token: string,
+  body: { ip_address: string; reason: string; duration_minutes: number }
+) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_BLOCKED_IPS, {
+    token,
+    method: "POST",
+    body,
+  });
+
+export const unblockIP = (token: string, id: string) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_BLOCKED_IP_DETAIL(id),
+    { token, method: "DELETE" }
+  );
+
+export const fetchLoadTests = (token: string) =>
+  apiRequest<APIResponse<Array<Record<string, unknown>>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_LOAD_TESTS,
+    { token }
+  );
+
+export const createLoadTest = (
+  token: string,
+  body: {
+    target_url: string;
+    profile: string;
+    virtual_users: number;
+    request_rate: number;
+    duration_seconds: number;
+    ramp_up_seconds: number;
+    max_request_count: number;
+  }
+) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(API_ENDPOINTS.ADMIN_SECURITY_LOAD_TESTS, {
+    token,
+    method: "POST",
+    body,
+  });
+
+export const cancelLoadTest = (token: string, id: string) =>
+  apiRequest<APIResponse<Record<string, unknown>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_LOAD_TEST_CANCEL(id),
+    { token, method: "POST" }
+  );
+
 export const fetchAdminReleases = (token: string) =>
   apiRequest<APIResponse<Array<Record<string, unknown>>>>(API_ENDPOINTS.ADMIN_APP_RELEASES, { token });
 

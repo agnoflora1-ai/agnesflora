@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+import threading
+from collections import defaultdict
 from functools import lru_cache
 from typing import Any
 
@@ -13,6 +15,44 @@ from app.core.config import get_settings
 from app.core.errors import RateLimitExceededError
 
 logger = logging.getLogger("agnesflora.redis")
+
+_LOCAL_FALLBACK_LOCK = threading.Lock()
+_LOCAL_FALLBACK_WINDOWS: dict[str, tuple[int, int]] = {}
+_LOCAL_FALLBACK_LIMIT = 4096
+
+
+def get_trusted_client_ip(request: Request) -> str:
+    settings = get_settings()
+    peer_ip = request.client.host if request.client else "unknown"
+    trusted = {
+        value.strip()
+        for value in settings.trusted_proxy_ips.split(",")
+        if value.strip()
+    }
+    if peer_ip not in trusted:
+        return peer_ip
+    for header in ("x-real-ip", "cf-connecting-ip"):
+        value = request.headers.get(header, "").strip()
+        if value:
+            return value.split(",", 1)[0].strip()[:45]
+    return peer_ip
+
+
+def _check_local_fallback(bucket: str, identifier: str, max_requests: int, window_seconds: int) -> tuple[bool, int]:
+    now_window = int(time.time()) // window_seconds
+    key = f"{bucket}:{identifier}:{now_window}"
+    with _LOCAL_FALLBACK_LOCK:
+        if len(_LOCAL_FALLBACK_WINDOWS) >= _LOCAL_FALLBACK_LIMIT:
+            _LOCAL_FALLBACK_WINDOWS.clear()
+        count, stored_window = _LOCAL_FALLBACK_WINDOWS.get(key, (0, now_window))
+        if stored_window != now_window:
+            count = 0
+        count += 1
+        _LOCAL_FALLBACK_WINDOWS[key] = (count, now_window)
+    if count > max_requests:
+        retry_after = window_seconds - (int(time.time()) % window_seconds)
+        return False, max(1, retry_after)
+    return True, 0
 
 
 @lru_cache(maxsize=1)
@@ -110,7 +150,7 @@ class CacheService:
         (True, 0) so local development can operate without faking Redis connectivity.
         """
         if self._client is None:
-            return True, 0
+            return _check_local_fallback(bucket, identifier, max_requests, window_seconds)
         now_window = int(time.time()) // window_seconds
         key = self._key("rl", f"{bucket}:{identifier}:{now_window}")
         try:
@@ -123,7 +163,7 @@ class CacheService:
             return True, 0
         except Exception as exc:
             logger.warning("Redis rate limiter error on %s: %s", bucket, exc)
-            return True, 0
+            return _check_local_fallback(bucket, identifier, max_requests, window_seconds)
 
     def ping(self) -> dict[str, Any]:
         if self._client is None:
@@ -227,12 +267,7 @@ def rate_limit(bucket: str, max_requests_override: int | None = None, window_sec
             else:
                 max_req = settings.rate_limit_public_per_minute
 
-        forwarded = request.headers.get("x-forwarded-for", "")
-        client_ip = (
-            forwarded.split(",")[0].strip()
-            if forwarded
-            else (request.client.host if request.client else "unknown")
-        )
+        client_ip = get_trusted_client_ip(request)
         cache = get_cache_service()
         allowed, retry_after = cache.check_rate_limit(
             bucket=bucket,
