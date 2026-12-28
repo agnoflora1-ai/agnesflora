@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -275,6 +276,56 @@ def test_locust_request_counter_stops_at_authorized_cap(
     assert test_scenarios._reserve_request() is True
     assert test_scenarios._reserve_request() is False
     assert test_scenarios._total_requests == 2
+
+
+def test_locust_failure_details_include_status_and_exception_type_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    progress_path = tmp_path / "progress.json"
+    monkeypatch.setattr(test_scenarios, "_progress_path", progress_path)
+    monkeypatch.setattr(test_scenarios, "_failed_requests", 0)
+    monkeypatch.setattr(test_scenarios, "_failure_details", [])
+
+    test_scenarios.count_failures(
+        "GET",
+        "/api/v1/health",
+        47,
+        0,
+        RuntimeError("sensitive response content"),
+        response=SimpleNamespace(status_code=503),
+    )
+
+    progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    assert progress["failures"] == 1
+    assert progress["failure_details"] == [{
+        "method": "GET",
+        "path": "/api/v1/health",
+        "exception_type": "RuntimeError",
+        "status_code": 503,
+    }]
+    assert "sensitive response content" not in progress_path.read_text(encoding="utf-8")
+
+
+def test_locust_failure_details_are_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    progress_path = tmp_path / "progress.json"
+    monkeypatch.setattr(test_scenarios, "_progress_path", progress_path)
+    monkeypatch.setattr(test_scenarios, "_failed_requests", 0)
+    monkeypatch.setattr(test_scenarios, "_failure_details", [])
+
+    for _ in range(test_scenarios._max_failure_details + 2):
+        test_scenarios.count_failures(
+            "GET",
+            "/api/v1/health",
+            47,
+            0,
+            RuntimeError("connection refused"),
+        )
+
+    progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    assert progress["failures"] == test_scenarios._max_failure_details + 2
+    assert len(progress["failure_details"]) == test_scenarios._max_failure_details
 
 
 def test_locust_results_match_backend_measurement_contract(

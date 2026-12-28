@@ -18,8 +18,10 @@ _progress_path = Path(os.environ.get("LOAD_TEST_PROGRESS_PATH", "/tmp/locust-pro
 _request_lock = Semaphore()
 _total_requests = 0
 _failed_requests = 0
+_failure_details: list[dict[str, str | int]] = []
 _next_request_at = 0.0
 _runner = None
+_max_failure_details = 10
 
 
 def _reserve_request() -> bool:
@@ -42,7 +44,11 @@ def _reserve_request() -> bool:
 def _write_progress() -> None:
     temp_path = _progress_path.with_suffix(".tmp")
     temp_path.write_text(
-        json.dumps({"requests": _total_requests, "failures": _failed_requests}),
+        json.dumps({
+            "requests": _total_requests,
+            "failures": _failed_requests,
+            "failure_details": _failure_details,
+        }),
         encoding="utf-8",
     )
     temp_path.replace(_progress_path)
@@ -55,11 +61,29 @@ def capture_runner(environment, **_kwargs) -> None:
 
 
 @events.request.add_listener
-def count_failures(request_type, name, response_time, response_length, exception, **_kwargs) -> None:
+def count_failures(
+    request_type,
+    name,
+    response_time,
+    response_length,
+    exception,
+    response=None,
+    **_kwargs,
+) -> None:
     global _failed_requests
     if exception:
         with _request_lock:
             _failed_requests += 1
+            if len(_failure_details) < _max_failure_details:
+                detail = {
+                    "method": str(request_type)[:8],
+                    "path": str(name)[:120],
+                    "exception_type": type(exception).__name__[:80],
+                }
+                status_code = getattr(response, "status_code", None)
+                if isinstance(status_code, int):
+                    detail["status_code"] = status_code
+                _failure_details.append(detail)
             _write_progress()
 
 

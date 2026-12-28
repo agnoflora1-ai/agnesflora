@@ -5,6 +5,7 @@ import { Activity, RefreshCw } from "lucide-react";
 import {
   cancelLoadTest,
   createLoadTest,
+  fetchLoadTestLogs,
   fetchLoadTestResults,
   fetchLoadTestEnvironments,
   fetchLoadTests,
@@ -65,6 +66,7 @@ export default function LoadTestingPage() {
   const [selectedResult, setSelectedResult] = useState<{
     jobId: string;
     result: Record<string, unknown> | null;
+    logs: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,10 +137,19 @@ export default function LoadTestingPage() {
   const showResults = async (id: string) => {
     if (!accessToken) return;
     try {
-      const response = await fetchLoadTestResults(accessToken, id);
-      setSelectedResult({ jobId: id, result: response.data.result });
+      const [resultResponse, logsResponse] = await Promise.all([
+        fetchLoadTestResults(accessToken, id),
+        fetchLoadTestLogs(accessToken, id),
+      ]);
+      const logs = logsResponse.data.flatMap((entry) => {
+        const details = entry.details;
+        if (!details || typeof details !== "object" || Array.isArray(details)) return [];
+        const entryLogs = (details as Record<string, unknown>).logs;
+        return typeof entryLogs === "string" && entryLogs.trim() ? [entryLogs] : [];
+      }).join("\n\n");
+      setSelectedResult({ jobId: id, result: resultResponse.data.result, logs });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load test measurements.");
+      setError(err instanceof Error ? err.message : "Could not load test measurements and diagnostics.");
     }
   };
 
@@ -302,6 +313,12 @@ export default function LoadTestingPage() {
                 <dd className="mt-1 font-mono">{value == null ? "—" : String(value)}</dd>
               </div>)}
             </dl>}
+          <div className="mt-4 border-t border-[var(--border)] pt-3">
+            <h4 className="text-xs font-semibold">Worker diagnostics</h4>
+            {selectedResult.logs
+              ? <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--surface)] p-3 text-[11px]">{selectedResult.logs}</pre>
+              : <p className="mt-2 text-xs text-[var(--text-muted)]">No worker diagnostics were recorded.</p>}
+          </div>
         </div>}
       </section>
     </PortalShell>

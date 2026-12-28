@@ -422,6 +422,12 @@ export const fetchLoadTestResults = (token: string, id: string) =>
     { token }
   );
 
+export const fetchLoadTestLogs = (token: string, id: string) =>
+  apiRequest<APIResponse<Array<Record<string, unknown>>>>(
+    API_ENDPOINTS.ADMIN_SECURITY_LOAD_TEST_LOGS(id),
+    { token }
+  );
+
 export const createLoadTest = (
   token: string,
   body: {

@@ -169,6 +169,19 @@ class JobExecutor:
                         raise
 
             logs = log_path.read_text(encoding="utf-8", errors="replace")[-8000:]
+            try:
+                progress = json.loads(progress_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                progress = {}
+            if not isinstance(progress, dict):
+                progress = {}
+            failure_details = progress.get("failure_details", [])
+            if isinstance(failure_details, list) and failure_details:
+                logs = (
+                    f"{logs}\nRequest failure samples "
+                    "(exception messages and response bodies omitted):\n"
+                    f"{json.dumps(failure_details[:10], separators=(',', ':'))}"
+                )[-8000:]
             result = None
             if final_status == "COMPLETED" and process.returncode != 0:
                 final_status = "FAILED"

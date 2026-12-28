@@ -16,7 +16,9 @@ and reports to the API over HTTPS.
   that resolve exclusively to public IP addresses.
 - Locust scenarios use GET requests only, disable redirects and cap response
   bodies. Cancellation, target errors, resource limits and lost orchestration
-  connectivity stop the running process.
+  connectivity stop the running process. Job results include up to ten
+  sanitized request failure samples (HTTP status and exception class, without
+  response bodies or exception messages) in the Worker diagnostics section.
 - A Redis lease permits one active worker. Jobs interrupted by a restart are
   marked failed and are never automatically replayed.
 
