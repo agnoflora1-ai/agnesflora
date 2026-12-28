@@ -3,7 +3,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.v1.routes.security import LoadTestRequest, _is_staging_origin
+from app.api.v1.routes.security import (
+    LoadTestRequest,
+    _dispatch_load_test_job,
+    _github_actions_configured,
+    _is_staging_origin,
+)
 from app.core.config import Settings
 from app.core.redis import CacheService
 from app.core.security import AuthenticatedUser
@@ -60,6 +65,49 @@ def test_load_test_defaults_fit_smoke_budget() -> None:
     request = LoadTestRequest(environment_id="staging-api")
     assert request.profile == "SMOKE"
     assert request.max_request_count <= request.request_rate * request.duration_seconds
+
+
+def test_github_actions_runner_requires_repository_dispatch_configuration() -> None:
+    assert _github_actions_configured(Settings()) is False
+    assert _github_actions_configured(
+        Settings(
+            load_test_github_repository="agnoflora1-ai/agnesflora",
+            load_test_github_token="github-token",
+        )
+    ) is True
+    assert _github_actions_configured(
+        Settings(
+            load_test_github_repository="https://github.com/agnoflora1-ai/agnesflora",
+            load_test_github_token="github-token",
+        )
+    ) is False
+
+
+def test_github_actions_dispatch_uses_job_id_as_workflow_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        load_test_github_repository="agnoflora1-ai/agnesflora",
+        load_test_github_token="github-token",
+    )
+    captured: dict[str, object] = {}
+
+    def fake_post(url: str, **kwargs: object) -> object:
+        captured["url"] = url
+        captured.update(kwargs)
+        return type("Response", (), {"status_code": 204})()
+
+    monkeypatch.setattr("app.api.v1.routes.security.httpx.post", fake_post)
+    _dispatch_load_test_job(settings, "authorized-job-id")
+
+    assert captured["url"] == (
+        "https://api.github.com/repos/agnoflora1-ai/agnesflora/"
+        "actions/workflows/load-test-worker.yml/dispatches"
+    )
+    assert captured["json"] == {
+        "ref": "main",
+        "inputs": {"job_id": "authorized-job-id"},
+    }
 
 
 @pytest.mark.parametrize(

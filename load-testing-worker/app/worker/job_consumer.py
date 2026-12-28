@@ -42,8 +42,7 @@ class JobConsumer:
         signal.signal(signal.SIGINT, self.stop)
         if not self._redis.set(WORKER_LOCK_KEY, self._lock_value, nx=True, ex=30):
             raise RuntimeError("Another load-test worker holds the execution lease.")
-        lease_thread = threading.Thread(target=self._keep_lease, name="worker-lease", daemon=True)
-        lease_thread.start()
+        lease_thread = self._start_lease_thread()
         try:
             self._recover_interrupted_jobs()
             next_heartbeat = 0.0
@@ -72,6 +71,66 @@ class JobConsumer:
                 [self._lock_value, self._settings.worker_id],
             )
             self._api.close()
+
+    def run_job_once(self, job_id: str, lease_wait_seconds: int = 600) -> None:
+        signal.signal(signal.SIGTERM, self.stop)
+        signal.signal(signal.SIGINT, self.stop)
+        deadline = time.monotonic() + lease_wait_seconds
+        while not self._stop.is_set():
+            if self._redis.set(WORKER_LOCK_KEY, self._lock_value, nx=True, ex=30):
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                try:
+                    self._api.finish(
+                        job_id,
+                        "FAILED",
+                        None,
+                        "Worker could not acquire the execution lease before its deadline.",
+                    )
+                finally:
+                    self._api.close()
+                return
+            self._stop.wait(min(5, remaining))
+        else:
+            self._api.close()
+            return
+
+        lease_thread = self._start_lease_thread()
+        try:
+            self._recover_interrupted_jobs()
+            self._publish_heartbeat(active_job_id=job_id)
+            moved = self._redis.eval(
+                "if redis.call('LREM', KEYS[1], 1, ARGV[1]) == 1 then "
+                "redis.call('LPUSH', KEYS[2], ARGV[1]); return 1 else return 0 end",
+                [QUEUE_KEY, PROCESSING_KEY],
+                [job_id],
+            )
+            if moved:
+                self._execute_job(job_id)
+            else:
+                logger.info("Load-test job %s is no longer waiting in the queue", job_id)
+        finally:
+            self._stop.set()
+            lease_thread.join(timeout=2)
+            self._release_lease()
+            self._api.close()
+
+    def _start_lease_thread(self) -> threading.Thread:
+        lease_thread = threading.Thread(target=self._keep_lease, name="worker-lease", daemon=True)
+        lease_thread.start()
+        return lease_thread
+
+    def _release_lease(self) -> None:
+        self._redis.eval(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then "
+            "local heartbeat = redis.call('GET', KEYS[2]); "
+            "if heartbeat and cjson.decode(heartbeat).worker_id == ARGV[2] then "
+            "redis.call('DEL', KEYS[2]); end; "
+            "return redis.call('DEL', KEYS[1]); else return 0 end",
+            [WORKER_LOCK_KEY, WORKER_HEARTBEAT_KEY],
+            [self._lock_value, self._settings.worker_id],
+        )
 
     def _refresh_lease(self) -> None:
         refreshed = self._redis.eval(
@@ -158,3 +217,9 @@ class JobConsumer:
 def run_worker() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     JobConsumer(WorkerSettings.from_env()).run()
+
+
+def run_job_once(job_id: str) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    normalized_id = str(uuid.UUID(job_id))
+    JobConsumer(WorkerSettings.from_env()).run_job_once(normalized_id)

@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     load_test_worker_token: str | None = None
     load_test_staging_api_url: str | None = None
     load_test_staging_web_url: str | None = None
+    load_test_github_repository: str | None = None
+    load_test_github_token: str | None = None
+    load_test_github_workflow: str = "load-test-worker.yml"
+    load_test_github_ref: str = "main"
 
     # Cache TTLs
     cache_default_ttl_seconds: int = Field(default=300, ge=1)

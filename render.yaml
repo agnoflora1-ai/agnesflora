@@ -47,6 +47,14 @@ services:
         sync: false
       - key: LOAD_TEST_STAGING_WEB_URL
         sync: false
+      - key: LOAD_TEST_GITHUB_REPOSITORY
+        value: agnoflora1-ai/agnesflora
+      - key: LOAD_TEST_GITHUB_TOKEN
+        sync: false
+      - key: LOAD_TEST_GITHUB_WORKFLOW
+        value: load-test-worker.yml
+      - key: LOAD_TEST_GITHUB_REF
+        value: main
 
   - type: web
     name: agnesflora-api-staging

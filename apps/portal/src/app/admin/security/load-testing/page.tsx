@@ -113,7 +113,7 @@ export default function LoadTestingPage() {
     try {
       const idempotencyKey = crypto.randomUUID();
       await createLoadTest(accessToken, { ...form, idempotency_key: idempotencyKey });
-      setNotice("Test job queued for the isolated staging worker. Check its status below; no production target is accepted.");
+      setNotice("Test job queued for the on-demand GitHub Actions staging worker. Check its status below; no production target is accepted.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not queue the staging test.");
@@ -214,7 +214,7 @@ export default function LoadTestingPage() {
           ))}
         </div>
         <p className="mt-3 text-[11px] text-[var(--text-muted)]">
-          Worker: {worker?.worker_id ?? "Unavailable"} · Last heartbeat: {worker?.last_heartbeat_age_seconds == null ? "Unavailable" : `${worker.last_heartbeat_age_seconds}s ago`}
+          Worker: {worker?.worker_id ?? "Unavailable"} · {worker?.health === "ON_DEMAND_READY" ? "GitHub Actions starts when a job is queued" : `Last heartbeat: ${worker?.last_heartbeat_age_seconds == null ? "Unavailable" : `${worker.last_heartbeat_age_seconds}s ago`}`}
         </p>
       </section>
 

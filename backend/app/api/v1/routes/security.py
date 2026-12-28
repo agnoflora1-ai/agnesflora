@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
+import httpx
 from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.errors import AppError, NotFoundError
 from app.core.logging import request_id_ctx
 from app.core.redis import get_cache_service
@@ -91,6 +93,43 @@ def _is_staging_origin(target: str | None) -> bool:
         and not parsed.fragment
         and parsed.path in ("", "/")
     )
+
+
+def _github_actions_configured(settings: Settings) -> bool:
+    repository = settings.load_test_github_repository or ""
+    return bool(
+        re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+        and settings.load_test_github_token
+        and settings.load_test_github_workflow
+        and settings.load_test_github_ref
+    )
+
+
+def _dispatch_load_test_job(settings: Settings, job_id: str) -> None:
+    repository = settings.load_test_github_repository
+    workflow = quote(settings.load_test_github_workflow, safe="")
+    url = f"https://api.github.com/repos/{repository}/actions/workflows/{workflow}/dispatches"
+    try:
+        response = httpx.post(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {settings.load_test_github_token}",
+                "X-GitHub-Api-Version": "2026-03-10",
+            },
+            json={
+                "ref": settings.load_test_github_ref,
+                "inputs": {"job_id": job_id},
+            },
+            timeout=httpx.Timeout(10.0, connect=3.0),
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        raise RuntimeError("Could not contact GitHub Actions to dispatch the worker.") from exc
+    if response.status_code != status.HTTP_204_NO_CONTENT:
+        raise RuntimeError(
+            f"GitHub Actions workflow dispatch returned HTTP {response.status_code}."
+        )
 
 
 class WorkerHeartbeatRequest(BaseModel):
@@ -495,6 +534,7 @@ async def unblock_ip(
 async def load_test_worker_status(
     _admin: AuthenticatedUser = Depends(require_roles("SUPER_ADMIN")),
 ) -> APIResponse[dict[str, Any]]:
+    settings = get_settings()
     cache = get_cache_service()
     heartbeat = cache.get_load_test_worker_heartbeat()
     try:
@@ -510,22 +550,36 @@ async def load_test_worker_status(
         if heartbeat
         else None
     )
+    runner_ready = (
+        settings.load_testing_enabled
+        and bool(settings.load_test_worker_token and len(settings.load_test_worker_token) >= 32)
+        and _github_actions_configured(settings)
+    )
+    heartbeat_fresh = heartbeat_age is not None and heartbeat_age <= 60
     return APIResponse(
         data={
-            "available": heartbeat_age is not None and heartbeat_age <= 60,
+            "available": runner_ready,
             "health": "HEALTHY"
-            if heartbeat_age is not None and heartbeat_age <= 60
+            if heartbeat_fresh
+            else "ON_DEMAND_READY"
+            if runner_ready
+            else "DISABLED"
+            if not settings.load_testing_enabled
             else "UNAVAILABLE",
-            "worker_id": heartbeat.get("worker_id") if heartbeat else None,
-            "active_job_id": heartbeat.get("active_job_id") if heartbeat else None,
+            "worker_id": heartbeat.get("worker_id")
+            if heartbeat_fresh
+            else "GitHub Actions"
+            if runner_ready
+            else None,
+            "active_job_id": heartbeat.get("active_job_id") if heartbeat_fresh else None,
             "queue_size": queue_size,
             "last_heartbeat_age_seconds": heartbeat_age,
-            "environments": heartbeat.get("environments", []) if heartbeat else [],
+            "environments": heartbeat.get("environments", []) if heartbeat_fresh else [],
             "cpu_percent": (heartbeat.get("metrics") or heartbeat).get("cpu_percent")
-            if heartbeat
+            if heartbeat_fresh
             else None,
             "memory_mb": (heartbeat.get("metrics") or heartbeat).get("memory_mb")
-            if heartbeat
+            if heartbeat_fresh
             else None,
         }
     )
@@ -546,19 +600,19 @@ async def list_load_test_environments(
         or []
     )
     configured_targets = {
-        "staging-api": bool(settings.load_test_staging_api_url),
-        "staging-web": bool(settings.load_test_staging_web_url),
+        "staging-api": _is_staging_origin(settings.load_test_staging_api_url),
+        "staging-web": _is_staging_origin(settings.load_test_staging_web_url),
     }
-    worker_heartbeat = get_cache_service().get_load_test_worker_heartbeat() or {}
-    heartbeat_fresh = (
-        datetime.now(UTC).timestamp() - float(worker_heartbeat.get("timestamp", 0)) <= 60
+    runner_ready = (
+        settings.load_testing_enabled
+        and bool(settings.load_test_worker_token and len(settings.load_test_worker_token) >= 32)
+        and _github_actions_configured(settings)
     )
-    worker_envs = set(worker_heartbeat.get("environments", [])) if heartbeat_fresh else set()
     return APIResponse(
         data=[
             row
             for row in rows
-            if configured_targets.get(str(row.get("id")), False) and row.get("id") in worker_envs
+            if runner_ready and configured_targets.get(str(row.get("id")), False)
         ]
     )
 
@@ -594,27 +648,19 @@ async def create_load_test(
     if not settings.load_testing_enabled:
         raise AppError(
             "LOAD_TESTING_DISABLED",
-            "Load testing is disabled until the staging worker is configured.",
+            "Load testing is disabled until explicitly enabled for the staging runner.",
             503,
         )
     if not settings.load_test_worker_token or len(settings.load_test_worker_token) < 32:
         raise AppError(
             "WORKER_UNCONFIGURED", "The isolated load-test worker is not configured.", 503
         )
+    if not _github_actions_configured(settings):
+        raise AppError(
+            "WORKER_UNCONFIGURED", "The GitHub Actions worker dispatcher is not configured.", 503
+        )
     if not get_cache_service().is_available:
         raise AppError("QUEUE_UNAVAILABLE", "Load-test jobs require the Upstash Redis queue.", 503)
-    worker_heartbeat = get_cache_service().get_load_test_worker_heartbeat()
-    if (
-        not worker_heartbeat
-        or datetime.now(UTC).timestamp() - float(worker_heartbeat.get("timestamp", 0)) > 60
-    ):
-        raise AppError("WORKER_UNAVAILABLE", "The isolated load-test worker is not healthy.", 503)
-    if body.environment_id not in worker_heartbeat.get("environments", []):
-        raise AppError(
-            "ENVIRONMENT_UNAVAILABLE",
-            "The worker has not configured this staging environment.",
-            503,
-        )
 
     configured_target = (
         settings.load_test_staging_api_url
@@ -631,9 +677,6 @@ async def create_load_test(
             "Configured load-test origins must be HTTPS staging origins.",
             503,
         )
-    worker_target = worker_heartbeat.get("targets", {}).get(body.environment_id, "")
-    if worker_target.rstrip("/") != configured_target.rstrip("/"):
-        raise AppError("ENVIRONMENT_MISMATCH", "Worker and API staging origins do not match.", 503)
     env_rows = (
         get_supabase_admin()
         .table("load_test_environments")
@@ -747,6 +790,37 @@ async def create_load_test(
         )
         raise AppError(
             "QUEUE_UNAVAILABLE", "The job could not be queued; no test traffic was sent.", 503
+        ) from exc
+    try:
+        _dispatch_load_test_job(settings, str(job["id"]))
+    except Exception as exc:
+        client.table("load_test_jobs").update(
+            {
+                "status": "FAILED",
+                "error_summary": "GitHub Actions dispatch failed; no test traffic was sent.",
+                "finished_at": datetime.now(UTC).isoformat(),
+            }
+        ).eq("id", job["id"]).eq("status", "QUEUED").execute()
+        _record_load_test_audit(
+            client,
+            job_id=job["id"],
+            actor_id=admin.user_id,
+            actor_type="SYSTEM",
+            event_type="WORKFLOW_DISPATCH_FAILED",
+        )
+        try:
+            get_cache_service().remove_load_test_queue_item(str(job["id"]))
+        except Exception as cleanup_error:
+            raise AppError(
+                "WORKER_DISPATCH_FAILED",
+                "GitHub Actions did not start the worker; the job failed closed, "
+                "but queue cleanup must be checked.",
+                503,
+            ) from cleanup_error
+        raise AppError(
+            "WORKER_DISPATCH_FAILED",
+            "Could not start the isolated GitHub Actions worker; no test traffic was sent.",
+            503,
         ) from exc
 
     queued = _get_load_test_job(client, str(job["id"]))

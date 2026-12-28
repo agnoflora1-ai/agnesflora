@@ -235,6 +235,11 @@ class CacheService:
             raise RuntimeError("Upstash Redis is required for load-test job queuing.")
         self._client.lrem(self._load_test_key("processing"), 1, job_id)
 
+    def remove_load_test_queue_item(self, job_id: str) -> None:
+        if self._client is None:
+            raise RuntimeError("Upstash Redis is required for load-test job queuing.")
+        self._client.lrem(self._load_test_key("queue"), 1, job_id)
+
     def load_test_queue_size(self) -> int:
         if self._client is None:
             raise RuntimeError("Upstash Redis is required for load-test job queuing.")

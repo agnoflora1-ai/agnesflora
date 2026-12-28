@@ -11,6 +11,7 @@ from app.engines.results_processor import read_result_file
 from app.engines import test_scenarios
 from app.security.execution_limits import LoadTestJob
 from app.security.target_allowlist import resolve_staging_target
+from app.worker import job_consumer
 
 
 def worker_settings() -> WorkerSettings:
@@ -117,6 +118,90 @@ def test_worker_rejects_malformed_orchestrator_url() -> None:
     )
     with pytest.raises(ValueError, match="ORCHESTRATOR_URL"):
         settings.validate()
+
+
+def test_on_demand_worker_claims_only_its_dispatched_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job_id = "job-1"
+    executed: list[str] = []
+    redis_state: dict[str, object] = {"queue": [job_id], "processing": [], "lock": None}
+
+    class FakeRedis:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def set(self, key: str, value: str, **_kwargs: object) -> bool:
+            if key == job_consumer.WORKER_LOCK_KEY:
+                if redis_state["lock"] is not None:
+                    return False
+                redis_state["lock"] = value
+            return True
+
+        def lrange(self, key: str, _start: int, _end: int) -> list[str]:
+            list_name = (
+                "queue" if key == job_consumer.QUEUE_KEY else "processing"
+            )
+            return list(redis_state[list_name])
+
+        def llen(self, _key: str) -> int:
+            return len(redis_state["queue"])
+
+        def eval(self, _script: str, keys: list[str], args: list[str]) -> int:
+            if keys == [job_consumer.QUEUE_KEY, job_consumer.PROCESSING_KEY]:
+                redis_state["queue"].remove(args[0])
+                redis_state["processing"].append(args[0])
+                return 1
+            redis_state["lock"] = None
+            redis_state["processing"].clear()
+            return 1
+
+        def lrem(self, key: str, _count: int, value: str) -> None:
+            list_name = (
+                "queue" if key == job_consumer.QUEUE_KEY else "processing"
+            )
+            redis_state[list_name].remove(value)
+
+    class FakeApi:
+        def __init__(self, *_args: object) -> None:
+            self.closed = False
+
+        def worker_heartbeat(self, _payload: dict[str, object]) -> None:
+            pass
+
+        def claim(self, requested_job_id: str) -> dict[str, str]:
+            assert requested_job_id == job_id
+            return {"id": requested_job_id}
+
+        def finish(self, *_args: object) -> None:
+            raise AssertionError("A valid queued job should not be failed.")
+
+        def close(self) -> None:
+            self.closed = True
+
+    class FakeExecutor:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        def execute(
+            self,
+            payload: dict[str, str],
+            *,
+            should_stop: object,
+            lease_lost: object,
+        ) -> None:
+            executed.append(payload["id"])
+
+    monkeypatch.setattr(job_consumer, "Redis", FakeRedis)
+    monkeypatch.setattr(job_consumer, "OrchestratorClient", FakeApi)
+    monkeypatch.setattr(job_consumer, "JobExecutor", FakeExecutor)
+
+    job_consumer.JobConsumer(worker_settings()).run_job_once(job_id)
+
+    assert executed == [job_id]
+    assert redis_state["queue"] == []
+    assert redis_state["processing"] == []
+    assert redis_state["lock"] is None
 
 
 def test_result_processor_requires_measured_fields(tmp_path: Path) -> None:
