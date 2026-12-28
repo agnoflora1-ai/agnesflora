@@ -38,7 +38,9 @@ export default function LoadTestingPage() {
     setNotice(null);
     try {
       await createLoadTest(accessToken, form);
-      setNotice("Staging load test authorized and queued. No browser-generated requests are permitted.");
+      setNotice(
+        "Staging test authorization saved as pending. No requests were sent; execution requires an isolated load-test worker."
+      );
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create load test.");
